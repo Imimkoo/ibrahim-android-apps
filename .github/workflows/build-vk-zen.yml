@@ -46,20 +46,24 @@ jobs:
           set -euo pipefail
           cp -a vk-zen-custom/overlay/. vk-zen/
 
-      - name: Download VK 8.205 original APK from APKMirror
+      - name: Download VK 8.205 XAPK from APKPure
         working-directory: vk-zen
         shell: bash
         run: |
           set -euo pipefail
-          URL='https://www.apkmirror.com/wp-content/themes/APKMirror/download.php?forcebaseapk=true&id=17426453&key=85c1710f0419c9c315ac76ddf899867bdf6e43e5f'
+          URL='https://d.apkpure.net/b/XAPK/com.vkontakte.android?version=latest'
           curl --fail --location --retry 3 --retry-delay 3 --connect-timeout 30 \
             --user-agent 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' \
-            --referer 'https://www.apkmirror.com/apk/vkl/vk/vk-music-video-messenger-8-205-release/vk-music-video-messenger-8-205-android-apk-download/' \
-            --output vk.apk "$URL"
-          test "$(stat -c%s vk.apk)" -gt 150000000
-          unzip -tq vk.apk
-          sha256sum vk.apk | tee original-apk.sha256
-          file vk.apk
+            --output vk.xapk "$URL"
+          test "$(stat -c%s vk.xapk)" -gt 150000000
+          unzip -tq vk.xapk
+          mkdir -p original-xapk-inspection
+          unzip -q vk.xapk -d original-xapk-inspection
+          echo "XAPK entries:"
+          find original-xapk-inspection -maxdepth 3 -type f -printf '%P %s bytes\n' | sort | head -40
+          test "$(find original-xapk-inspection -name '*.apk' -type f | wc -l)" -ge 2
+          sha256sum vk.xapk | tee original-apk.sha256
+          file vk.xapk
 
       - name: Build and patch VK 8.205
         working-directory: vk-zen

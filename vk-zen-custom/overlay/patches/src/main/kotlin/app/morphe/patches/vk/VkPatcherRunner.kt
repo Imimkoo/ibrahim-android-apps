@@ -18,7 +18,6 @@ import app.morphe.patches.vk.misc.securityPatch
 import app.morphe.patches.vk.misc.telemetryPatch
 import app.morphe.patches.vk.misc.vpnDetectionPatch
 import app.morphe.patches.vk.music.audioAdsPatch
-import app.morphe.patches.vk.music.backgroundPlaybackPatch
 import app.morphe.patches.vk.music.musicCachePatch
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -92,12 +91,12 @@ fun main(args: Array<String>) {
     try {
         println("Registering patches...")
         println("Hide feed ads patch is intentionally excluded: upstream fingerprint does not match VK 8.205.")
+        println("Background playback patch is intentionally excluded: upstream fingerprint does not match VK 8.205.")
         patcher += setOf(
             clipsAdsPatch,
             videoAdsPatch,
             videoQualityPatch,
             navigationPatch,
-            backgroundPlaybackPatch,
             audioAdsPatch,
             nativePatch,
             cloneAppPatch,

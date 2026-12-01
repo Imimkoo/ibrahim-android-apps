@@ -45,7 +45,10 @@ jobs:
         run: |
           set -euo pipefail
           cp -a vk-zen-custom/overlay/. vk-zen/
-          printf '%s\n' 'Hide feed ads — excluded: upstream v1.2.4 fingerprint does not match VK 8.205.' > vk-zen/patches-skipped.txt
+          printf '%s\n' \
+            'Hide feed ads — excluded: upstream v1.2.4 fingerprint does not match VK 8.205.' \
+            'Unlock background music playback — excluded: upstream v1.2.4 fingerprint does not match VK 8.205.' \
+            > vk-zen/patches-skipped.txt
 
       - name: Download VK 8.205 XAPK from APKPure
         working-directory: vk-zen

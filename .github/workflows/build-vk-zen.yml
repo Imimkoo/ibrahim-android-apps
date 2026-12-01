@@ -7,12 +7,6 @@ on:
     paths:
       - ".github/workflows/build-vk-zen.yml"
       - "vk-zen-custom/**"
-  pull_request:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/build-vk-zen.yml"
-      - "vk-zen-custom/**"
   workflow_dispatch:
 
 permissions:
@@ -64,17 +58,14 @@ jobs:
         run: |
           set -o pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace :patches:tasks --all 2>&1 | tee build.log
-          echo ""
-          echo "==== Candidate bundle/build tasks ===="
-          grep -Ei 'bundle|mpp|publish|patch|release' build.log || true
+          ./gradlew --no-daemon --stacktrace buildAndroid 2>&1 | tee build.log
 
       - name: Locate MPP bundle
         id: locate
         if: success()
         run: |
-          FILE="$(find vk-zen -type f -name '*.mpp' -not -path '*/.gradle/*' | head -n 1)"
-          test -n "$FILE" || { echo "No .mpp file was produced"; exit 1; }
+          FILE="$(find vk-zen/patches/build/libs -maxdepth 1 -type f -name 'patches-*.mpp' | sort | tail -n 1)"
+          test -n "$FILE" || { echo "No patches-*.mpp file was produced in patches/build/libs"; find vk-zen/patches/build -maxdepth 4 -type f -print || true; exit 1; }
           echo "file=$FILE" >> "$GITHUB_OUTPUT"
           echo "Built: $FILE"
 

@@ -5,11 +5,12 @@
 - VK Zen v1.2.4 is a Morphe patch project for `com.vkontakte.android`.
 - Its compatibility declaration includes VK 8.195, 8.200, and 8.201.
 - It includes video ad filtering and a video-quality patch. The existing quality helper sets resolution (Auto, 1080, 720, 480, 360); it does not choose AV1/VP9/AVC.
-- The upstream build command is `./gradlew :patches:bundleRelease`.
+- The VK Zen README mentions `:patches:bundleRelease`, but the actual Morphe build-template workflow for current patch projects uses `./gradlew buildAndroid`; the generated bundle is under `patches/build/libs/patches-*.mpp`.
+- Upstream `gradle/wrapper/gradle-wrapper.properties` pins Gradle 9.8.2 but carried a stale SHA-256. The build workflow replaces it with the official Gradle 9.8.2 checksum `21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607` before invoking the wrapper.
 
 ## Adult video search research
 
-- The archived `anatolykopyl/vk-adult` browser extension injects `adult=1` into POST requests to `/method/catalog.getVideoSearchWeb2` using Chrome DevTools Protocol `Fetch.continueRequest`.
+- The archived `anatolykopyl/vk-adult` browser extension injects `adult=1` into POST requests to `/method/catalog.getVideoSearchWeb2` using Chrome DevTools Protocol `Fetch.continueRequest`. Its code is browser-only and cannot be copied directly into an Android/Morphe patch.
 - That is browser-extension code, not an Android/Morphe patch; it cannot be copied as-is.
 - VK publicly confirmed in September 2024 that the safe-search-off option had been removed. The old flag must be tested against current server behavior; a patch must not claim that changing the client can override a server-side restriction.
 - A viable fallback is discovery of public VK video pages already indexed by general search engines, without claiming those results are playable or bypassing account/region/age controls.

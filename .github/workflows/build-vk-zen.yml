@@ -1,4 +1,4 @@
-name: Build Ibrahim VK MPP
+name: Build Ibrahim VK APK
 
 on:
   push:
@@ -14,9 +14,9 @@ permissions:
   packages: read
 
 jobs:
-  build-mpp:
+  build-vk-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - name: Checkout Ibrahim workspace
         uses: actions/checkout@v4
@@ -33,8 +33,6 @@ jobs:
       - name: Check out VK Zen v1.2.4
         run: git clone --depth 1 --branch v1.2.4 https://github.com/PerfLite/VK-Zen.git vk-zen
 
-      # The upstream v1.2.4 wrapper contains a stale checksum for Gradle 9.8.2.
-      # This value is verified against Gradle's official release checksum list.
       - name: Verify official Gradle 9.8.2 wrapper checksum
         working-directory: vk-zen
         shell: bash
@@ -43,13 +41,27 @@ jobs:
           sed -i 's/^distributionSha256Sum=.*/distributionSha256Sum=21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607/' gradle/wrapper/gradle-wrapper.properties
           grep '^distributionSha256Sum=' gradle/wrapper/gradle-wrapper.properties
 
-      - name: Apply Ibrahim overlays
+      - name: Apply Ibrahim compatibility overlay
         run: |
-          if [ -d vk-zen-custom/overlay ]; then
-            cp -a vk-zen-custom/overlay/. vk-zen/
-          fi
+          set -euo pipefail
+          cp -a vk-zen-custom/overlay/. vk-zen/
 
-      - name: Build Morphe patch bundle
+      - name: Download VK 8.205 original APK from APKMirror
+        working-directory: vk-zen
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL='https://www.apkmirror.com/wp-content/themes/APKMirror/download.php?forcebaseapk=true&id=17426453&key=85c1710f0419c9c315ac76ddf899867bdf6e43e5f'
+          curl --fail --location --retry 3 --retry-delay 3 --connect-timeout 30 \
+            --user-agent 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' \
+            --referer 'https://www.apkmirror.com/apk/vkl/vk/vk-music-video-messenger-8-205-release/vk-music-video-messenger-8-205-android-apk-download/' \
+            --output vk.apk "$URL"
+          test "$(stat -c%s vk.apk)" -gt 150000000
+          unzip -tq vk.apk
+          sha256sum vk.apk | tee original-apk.sha256
+          file vk.apk
+
+      - name: Build and patch VK 8.205
         working-directory: vk-zen
         env:
           GITHUB_ACTOR: ${{ github.actor }}
@@ -58,23 +70,38 @@ jobs:
         run: |
           set -o pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace buildAndroid 2>&1 | tee build.log
+          ./gradlew --no-daemon --stacktrace :patches:patchVk 2>&1 | tee build.log
 
-      - name: Locate MPP bundle
-        id: locate
-        if: success()
+      - name: Verify patched APK archive and signature
+        working-directory: vk-zen
+        shell: bash
         run: |
-          FILE="$(find vk-zen/patches/build/libs -maxdepth 1 -type f -name 'patches-*.mpp' | sort | tail -n 1)"
-          test -n "$FILE" || { echo "No patches-*.mpp file was produced in patches/build/libs"; find vk-zen/patches/build -maxdepth 4 -type f -print || true; exit 1; }
-          echo "file=$FILE" >> "$GITHUB_OUTPUT"
-          echo "Built: $FILE"
+          set -euo pipefail
+          test -s vk-morphe-cloned.apk
+          unzip -tq vk-morphe-cloned.apk
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs vk-morphe-cloned.apk | tee signature-check.txt
+          "$AAPT" dump badging vk-morphe-cloned.apk | head -n 8 | tee package-check.txt
+          grep -q "package: name='com.vkontakte.android.morphe'" package-check.txt
+          grep -q "versionName='8.205'" package-check.txt
+          sha256sum vk-morphe-cloned.apk | tee patched-apk.sha256
+          zipalign="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
+          "$zipalign" -c -v 4 vk-morphe-cloned.apk
 
-      - name: Upload MPP
+      - name: Upload ready APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ibrahim-vk-mpp-${{ github.sha }}
-          path: ${{ steps.locate.outputs.file }}
+          name: Ibrahim-VK-Zen-8.205-APK
+          path: |
+            vk-zen/vk-morphe-cloned.apk
+            vk-zen/patched-apk.sha256
+            vk-zen/signature-check.txt
+            vk-zen/package-check.txt
+            vk-zen/original-apk.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -82,7 +109,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: vk-zen-build-log-${{ github.run_id }}
+          name: VK-8.205-build-log-${{ github.run_id }}
           path: vk-zen/build.log
           if-no-files-found: ignore
           retention-days: 14

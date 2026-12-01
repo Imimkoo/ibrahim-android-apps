@@ -1,0 +1,78 @@
+name: Build Ibrahim VK MPP
+
+on:
+  push:
+    branches:
+      - ibrahim/vk-zen-1.2.4-base
+    paths:
+      - ".github/workflows/build-vk-zen.yml"
+      - "vk-zen-custom/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build-mpp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout Ibrahim workspace
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check out VK Zen v1.2.4
+        run: git clone --depth 1 --branch v1.2.4 https://github.com/PerfLite/VK-Zen.git vk-zen
+
+      - name: Apply Ibrahim overlays
+        run: |
+          if [ -d vk-zen-custom/overlay ]; then
+            cp -a vk-zen-custom/overlay/. vk-zen/
+          fi
+
+      - name: Build Morphe patch bundle
+        working-directory: vk-zen
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -o pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :patches:bundleRelease 2>&1 | tee build.log
+
+      - name: Locate MPP bundle
+        id: locate
+        if: success()
+        run: |
+          FILE="$(find vk-zen -type f -name '*.mpp' -not -path '*/.gradle/*' | head -n 1)"
+          test -n "$FILE" || { echo "No .mpp file was produced"; exit 1; }
+          echo "file=$FILE" >> "$GITHUB_OUTPUT"
+          echo "Built: $FILE"
+
+      - name: Upload MPP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ibrahim-vk-mpp-${{ github.sha }}
+          path: ${{ steps.locate.outputs.file }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vk-zen-build-log-${{ github.run_id }}
+          path: vk-zen/build.log
+          if-no-files-found: ignore
+          retention-days: 14

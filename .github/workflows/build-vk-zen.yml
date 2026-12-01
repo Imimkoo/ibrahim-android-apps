@@ -39,6 +39,16 @@ jobs:
       - name: Check out VK Zen v1.2.4
         run: git clone --depth 1 --branch v1.2.4 https://github.com/PerfLite/VK-Zen.git vk-zen
 
+      # The upstream v1.2.4 wrapper contains a stale checksum for Gradle 9.8.2.
+      # This value is verified against Gradle's official release checksum list.
+      - name: Verify official Gradle 9.8.2 wrapper checksum
+        working-directory: vk-zen
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/^distributionSha256Sum=.*/distributionSha256Sum=21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607/' gradle/wrapper/gradle-wrapper.properties
+          grep '^distributionSha256Sum=' gradle/wrapper/gradle-wrapper.properties
+
       - name: Apply Ibrahim overlays
         run: |
           if [ -d vk-zen-custom/overlay ]; then

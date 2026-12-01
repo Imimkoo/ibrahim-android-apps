@@ -46,12 +46,12 @@ jobs:
           set -euo pipefail
           cp -a vk-zen-custom/overlay/. vk-zen/
 
-      - name: Download VK 8.205 XAPK from APKPure
+      - name: Download VK 8.200 XAPK from APKPure
         working-directory: vk-zen
         shell: bash
         run: |
           set -euo pipefail
-          URL='https://d.apkpure.net/b/XAPK/com.vkontakte.android?version=latest'
+          URL='https://d.apkpure.net/b/XAPK/com.vkontakte.android?versionCode=59647'
           curl --fail --location --retry 3 --retry-delay 3 --connect-timeout 30 \
             --user-agent 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' \
             --output vk.xapk "$URL"
@@ -73,7 +73,7 @@ jobs:
           sed -i 's/file("vk.apk")/file("vk.xapk")/' patches/build.gradle.kts
           grep 'val inputApk' patches/build.gradle.kts
 
-      - name: Build and patch VK 8.205
+      - name: Build and patch VK 8.200
         working-directory: vk-zen
         env:
           GITHUB_ACTOR: ${{ github.actor }}
@@ -98,7 +98,7 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs vk-morphe-cloned.apk | tee signature-check.txt
           "$AAPT" dump badging vk-morphe-cloned.apk | head -n 8 | tee package-check.txt
           grep -q "package: name='com.vkontakte.android.morphe'" package-check.txt
-          grep -q "versionName='8.205'" package-check.txt
+          grep -q "versionName='8.200'" package-check.txt
           sha256sum vk-morphe-cloned.apk | tee patched-apk.sha256
           zipalign="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
           "$zipalign" -c -v 4 vk-morphe-cloned.apk
@@ -107,7 +107,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Ibrahim-VK-Zen-8.205-APK
+          name: Ibrahim-VK-Zen-8.200-APK
           path: |
             vk-zen/vk-morphe-cloned.apk
             vk-zen/patched-apk.sha256
@@ -121,7 +121,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: VK-8.205-build-log-${{ github.run_id }}
+          name: VK-8.200-build-log-${{ github.run_id }}
           path: vk-zen/build.log
           if-no-files-found: ignore
           retention-days: 14

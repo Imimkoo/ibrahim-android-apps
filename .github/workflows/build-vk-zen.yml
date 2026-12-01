@@ -64,7 +64,10 @@ jobs:
         run: |
           set -o pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace :patches:bundleRelease 2>&1 | tee build.log
+          ./gradlew --no-daemon --stacktrace :patches:tasks --all 2>&1 | tee build.log
+          echo ""
+          echo "==== Candidate bundle/build tasks ===="
+          grep -Ei 'bundle|mpp|publish|patch|release' build.log || true
 
       - name: Locate MPP bundle
         id: locate

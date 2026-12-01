@@ -65,6 +65,14 @@ jobs:
           sha256sum vk.xapk | tee original-apk.sha256
           file vk.xapk
 
+      - name: Point Morphe runner at the XAPK bundle
+        working-directory: vk-zen
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/file("vk.apk")/file("vk.xapk")/' patches/build.gradle.kts
+          grep 'val inputApk' patches/build.gradle.kts
+
       - name: Build and patch VK 8.205
         working-directory: vk-zen
         env:

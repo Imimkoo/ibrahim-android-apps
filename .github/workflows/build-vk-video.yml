@@ -485,3 +485,5 @@ jobs:
             vk-video-patches/arm64-native-libs.txt
           if-no-files-found: ignore
           retention-days: 14
+
+# Rebuild after fixing IbrahimPanel Java compilation.

@@ -1,0 +1,529 @@
+name: Build VK Video baseline APK and inspect player internals
+
+on:
+  workflow_run:
+    workflows:
+      - Validate VK Video workflow YAML
+    types:
+      - completed
+    branches:
+      - vk-video-red-2.0-work
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build-vk-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout current Ibrahim workspace branch
+        uses: actions/checkout@v4
+        with:
+          ref: vk-video-red-2.0-work
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          test -d "$SDK_ROOT/cmdline-tools"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          test -x "$SDK_ROOT/build-tools/36.0.0/aapt"
+
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Get VK Video Morphe patch project
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone https://github.com/PerfLite/morphe-patches-vk-video.git vk-video-patches
+          cd vk-video-patches
+          git checkout d9efa481e14d9cf687c2febcb7cd94663a424306
+
+      - name: Keep the stable Morphe signing identity and remove forced video quality
+        working-directory: vk-video-patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("patches/src/main/kotlin/app/morphe/patches/vkvideo/VkVideoPatcherRunner.kt")
+          s = p.read_text()
+          for old in (
+              "import app.morphe.patches.vkvideo.video.videoQualityPatch\n",
+              "            videoQualityPatch,\n",
+          ):
+              if old not in s:
+                  raise SystemExit("Expected forced-quality patch registration not found; refusing unsafe edit")
+              s = s.replace(old, "", 1)
+          p.write_text(s)
+          print("Removed VideoQualityPatch; no automatic 1080p/480p quality override will be applied.")
+          PY
+          test -s patches/morphe.bks
+          echo "Stable Morphe keystore found."
+
+      - name: Add experimental VK Video 2.0 target and XAPK support
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("vk-video-patches/patches/src/main/kotlin/app/morphe/patches/vkvideo/shared/Constants.kt")
+          s = p.read_text()
+          needle = 'isExperimental = false\n            )'
+          addition = '''isExperimental = false
+              ),
+              AppTarget(
+                  version = "2.0",
+                  minSdk = 28,
+                  isExperimental = true
+              )'''
+          if needle not in s:
+              raise SystemExit("Could not update VK Video compatibility list; refusing blind edit")
+          p.write_text(s.replace(needle, addition, 1))
+
+          p = Path("vk-video-patches/patches/build.gradle.kts")
+          s = p.read_text()
+          needle = 'f.name.endsWith(".apks", ignoreCase = true) || ('
+          addition = 'f.name.endsWith(".apks", ignoreCase = true) || f.name.endsWith(".xapk", ignoreCase = true) || ('
+          if needle not in s:
+              raise SystemExit("Could not enable XAPK input in Gradle task; refusing blind edit")
+          p.write_text(s.replace(needle, addition, 1))
+
+          PY
+          grep -n 'version = "2.0"' vk-video-patches/patches/src/main/kotlin/app/morphe/patches/vkvideo/shared/Constants.kt
+          grep -n 'endsWith(".xapk"' vk-video-patches/patches/build.gradle.kts
+
+      - name: Download official VK Video 2.0 bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL='https://d.apkpure.net/b/XAPK/com.vk.vkvideo?version=latest'
+          curl --fail --location --retry 4 --retry-delay 3 --connect-timeout 30 \
+            --user-agent 'Mozilla/5.0 (Linux; Android 14; CPH2457) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' \
+            --output vk-video-patches/vk-video.xapk "$URL"
+          test "$(stat -c%s vk-video-patches/vk-video.xapk)" -gt 80000000
+          unzip -tq vk-video-patches/vk-video.xapk
+          mkdir -p vk-video-patches/original-xapk
+          unzip -q vk-video-patches/vk-video.xapk -d vk-video-patches/original-xapk
+          echo "Bundle contents:"
+          find vk-video-patches/original-xapk -maxdepth 2 -type f -printf '%P %s bytes\n' | sort
+          BASE_APK="$(find vk-video-patches/original-xapk -maxdepth 2 -type f -name '*.apk' | grep -vE 'config|split_' | head -n 1)"
+          test -n "$BASE_APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$BASE_APK" | head -n 2 | tee vk-video-patches/original-package.txt
+          grep -q "package: name='com.vk.vkvideo' versionCode='57448' versionName='2.0'" vk-video-patches/original-package.txt
+          echo "Base APK: $BASE_APK"
+          unzip -l "$BASE_APK" | grep -E 'lib/arm64-v8a/.*\.so' | head -n 10 || true
+          sha256sum vk-video-patches/vk-video.xapk | tee vk-video-patches/original-xapk.sha256
+
+      - name: Build Morphe patches and patch VK Video
+        working-directory: vk-video-patches
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :patches:patchVkVideo 2>&1 | tee build-vk-video.log
+
+      - name: Integrate Ibrahim panel and real Media3 buffer controls
+        working-directory: vk-video-patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="vk-video-morphe-cloned.apk"
+          TMP="$RUNNER_TEMP/ibrahim-vk"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          BUILDTOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p "$TMP" "$TMP/classes" "$TMP/panel-dex"
+
+          BAKSMALI="$TMP/baksmali-3.0.10-fat-release.jar"
+          SMALI="$TMP/smali-3.0.10-fat-release.jar"
+          curl --fail --location --retry 3 --connect-timeout 30 --output "$BAKSMALI" \
+            "https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar"
+          echo "37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  $BAKSMALI" | sha256sum --check -
+          curl --fail --location --retry 3 --connect-timeout 30 --output "$SMALI" \
+            "https://github.com/baksmali/smali/releases/download/3.0.10/smali-3.0.10-fat-release.jar"
+          test "$(stat -c%s "$SMALI")" -gt 1000000
+          test -s "$APK"
+          unzip -tq "$APK"
+
+          DEX_LIST="$(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$' | sort -V)"
+          test -n "$DEX_LIST"
+          while IFS= read -r dex; do
+            [[ -z "$dex" ]] && continue
+            dex_name="${dex%.dex}"
+            unzip -p "$APK" "$dex" > "$TMP/$dex"
+            java -Xmx4g -jar "$BAKSMALI" disassemble -o "$TMP/smali-$dex_name" "$TMP/$dex"
+          done <<< "$DEX_LIST"
+
+          VIEW_FILE="$(find "$TMP" -path '*/one/video/view/OneVideoPlayerView.smali' -print -quit)"
+          LOAD_FILE="$(find "$TMP" -path '*/bt7/a.smali' -print -quit)"
+          test -n "$VIEW_FILE" || { echo "OneVideoPlayerView class not found in any APK DEX" >&2; exit 1; }
+          test -n "$LOAD_FILE" || { echo "OneVideoLoadControl class not found in any APK DEX" >&2; exit 1; }
+          VIEW_ROOT="${VIEW_FILE%/one/video/view/OneVideoPlayerView.smali}"
+          LOAD_ROOT="${LOAD_FILE%/bt7/a.smali}"
+          VIEW_DEX="${VIEW_ROOT##*/smali-}"
+          LOAD_DEX="${LOAD_ROOT##*/smali-}"
+
+          python3 - "$VIEW_FILE" "$LOAD_FILE" <<'PY'
+          from pathlib import Path
+          import sys
+
+          view_path = Path(sys.argv[1])
+          load_path = Path(sys.argv[2])
+          view = view_path.read_text()
+          load = load_path.read_text()
+
+          def patch_method(source, signature, anchor, insertion, label):
+              start = source.find(signature)
+              if start < 0:
+                  raise SystemExit(label + " method signature not found")
+              end = source.find(".end method", start)
+              if end < 0:
+                  raise SystemExit(label + " method end not found")
+              body = source[start:end]
+              count = body.count(anchor)
+              if count < 1:
+                  raise SystemExit(label + " patch anchor missing from target method")
+              body = body.replace(anchor, insertion, 1)
+              return source[:start] + body + source[end:]
+
+          hook = "    iput-object p1, p0, Lone/video/view/OneVideoPlayerView;->e:Lone/video/player/OneVideoPlayer;\n"
+          call = "    invoke-static {p0, p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attach(Landroid/view/View;Ljava/lang/Object;)V\n"
+          view = patch_method(
+              view,
+              ".method public setPlayer(Lone/video/player/OneVideoPlayer;)V",
+              hook, hook + call, "OneVideoPlayerView.setPlayer"
+          )
+
+          target_anchor = "    :goto_68\n    iget v0, v0, Landroidx/media3/exoplayer/q1$a;->e:F\n"
+          target_code = (
+              "    :goto_68\n"
+              "    invoke-static {}, Lcom/ibrahim/vkvideo/IbrahimPanel;->getTargetBufferUs()J\n"
+              "    move-result-wide v10\n"
+              "    invoke-static {}, Lcom/ibrahim/vkvideo/IbrahimPanel;->getTargetBufferUs()J\n"
+              "    move-result-wide v12\n"
+              "    iget v0, v0, Landroidx/media3/exoplayer/q1$a;->e:F\n"
+          )
+          load = patch_method(
+              load,
+              ".method public final b(Landroidx/media3/exoplayer/q1$a;)Z",
+              target_anchor, target_code, "OneVideoLoadControl.shouldContinueLoading"
+          )
+
+          resume_anchor = "    :goto_35\n    iget-wide v7, p1, Landroidx/media3/exoplayer/q1$a;->g:J\n"
+          resume_code = (
+              "    :goto_35\n"
+              "    iget-boolean v0, p1, Landroidx/media3/exoplayer/q1$a;->f:Z\n"
+              "    if-eqz v0, :ibrahim_resume_threshold\n"
+              "    iget-wide v9, p1, Landroidx/media3/exoplayer/q1$a;->d:J\n"
+              "    invoke-static {p0, v9, v10}, Lcom/ibrahim/vkvideo/IbrahimPanel;->shouldStartAfterBufferStable(Ljava/lang/Object;J)Z\n"
+              "    move-result v0\n"
+              "    if-nez v0, :ibrahim_resume_threshold\n"
+              "    const/4 p1, 0x0\n"
+              "    return p1\n"
+              "    :ibrahim_resume_threshold\n"
+              "    iget-boolean v0, p1, Landroidx/media3/exoplayer/q1$a;->f:Z\n"
+              "    if-eqz v0, :ibrahim_resume_threshold_done\n"
+              "    invoke-static {}, Lcom/ibrahim/vkvideo/IbrahimPanel;->getResumeBufferUs()J\n"
+              "    move-result-wide v5\n"
+              "    :ibrahim_resume_threshold_done\n"
+              "    iget-wide v7, p1, Landroidx/media3/exoplayer/q1$a;->g:J\n"
+          )
+          load = patch_method(
+              load,
+              ".method public final j(Landroidx/media3/exoplayer/q1$a;)Z",
+              resume_anchor, resume_code, "OneVideoLoadControl.shouldStartPlayback"
+          )
+
+          view_path.write_text(view)
+          load_path.write_text(load)
+          print("Injected the player panel, dynamic 3-second forward buffer target, configurable rebuffer threshold and stability gate.")
+          PY
+
+          java -jar "$SMALI" assemble "$VIEW_ROOT" -o "$TMP/$VIEW_DEX-patched.dex"
+          if [[ "$LOAD_ROOT" == "$VIEW_ROOT" ]]; then
+            LOAD_DEX="$VIEW_DEX"
+          else
+            java -jar "$SMALI" assemble "$LOAD_ROOT" -o "$TMP/$LOAD_DEX-patched.dex"
+          fi
+          javac -source 8 -target 8 -classpath "$ANDROID_JAR" -d "$TMP/classes" ../vk-video-custom/IbrahimPanel.java
+          "$BUILDTOOLS/d8" --min-api 28 --lib "$ANDROID_JAR" --output "$TMP/panel-dex" $(find "$TMP/classes" -type f -name '*.class' -print)
+          test -s "$TMP/panel-dex/classes.dex"
+          unzip -Z1 "$APK" | grep -Fxq classes14.dex
+          if unzip -Z1 "$APK" | grep -Fxq classes15.dex; then
+            echo "classes15.dex already exists; refusing to overwrite" >&2
+            exit 1
+          fi
+
+          mkdir -p "$TMP/apk-root"
+          unzip -q "$APK" -d "$TMP/apk-root"
+          cp "$TMP/$VIEW_DEX-patched.dex" "$TMP/apk-root/$VIEW_DEX.dex"
+          if [[ "$LOAD_ROOT" != "$VIEW_ROOT" ]]; then
+            cp "$TMP/$LOAD_DEX-patched.dex" "$TMP/apk-root/$LOAD_DEX.dex"
+          fi
+          cp "$TMP/panel-dex/classes.dex" "$TMP/apk-root/classes15.dex"
+          find "$TMP/apk-root/META-INF" -type f \( -iname '*.RSA' -o -iname '*.DSA' -o -iname '*.EC' -o -iname '*.SF' -o -iname 'MANIFEST.MF' \) -delete 2>/dev/null || true
+          # Rebuild while preserving the original Morphe ZIP compression for every existing entry.
+          # In particular, keep native libraries compressed exactly as in the known-installable APK.
+          python3 - "$APK" "$TMP/apk-root" "$TMP/ibrahim-unsigned.apk" <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          import sys
+          source = Path(sys.argv[1])
+          root = Path(sys.argv[2])
+          output = Path(sys.argv[3])
+          with ZipFile(source, "r") as original, ZipFile(output, "w", allowZip64=True) as apk:
+              methods = {i.filename: i.compress_type for i in original.infolist()}
+              for path in sorted(root.rglob("*")):
+                  if not path.is_file():
+                      continue
+                  name = path.relative_to(root).as_posix()
+                  method = methods.get(name, ZIP_DEFLATED)
+                  apk.write(path, name, compress_type=method, compresslevel=9 if method == ZIP_DEFLATED else None)
+          with ZipFile(output) as apk:
+              names = apk.namelist()
+              if len(names) != len(set(names)):
+                  raise SystemExit("Duplicate APK ZIP entries detected")
+              libs = [i for i in apk.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
+              if not libs or any(i.compress_type != 8 for i in libs):
+                  raise SystemExit("Native library compression differs from the known-installable Morphe APK")
+              if not any(n == "AndroidManifest.xml" for n in names):
+                  raise SystemExit("AndroidManifest.xml missing from rebuilt APK")
+          print(f"Rebuilt APK: {len(names)} unique entries; preserved compression for {len(libs)} native libraries")
+          PY
+          "$BUILDTOOLS/zipalign" -f 4 "$TMP/ibrahim-unsigned.apk" "$TMP/ibrahim-aligned.apk"
+
+          # Reuse the exact stable Morphe BKS identity used by the only APK confirmed installable.
+          BCPROV_JAR="$(find "$HOME/.gradle/caches/modules-2/files-2.1" -type f -name 'bcprov-*.jar' | sort -V | tail -n 1)"
+          test -n "$BCPROV_JAR" || { echo "BouncyCastle provider JAR not found in Gradle cache" >&2; exit 1; }
+          MORPHE_KEYSTORE="$PWD/patches/morphe.bks"
+          test -s "$MORPHE_KEYSTORE"
+          keytool -importkeystore -noprompt \
+            -srckeystore "$MORPHE_KEYSTORE" -srcstoretype BKS \
+            -srcstorepass morphekeystore -srcalias morphe -srckeypass morphekeystore \
+            -destkeystore "$TMP/morphe-stable.p12" -deststoretype PKCS12 \
+            -deststorepass morphekeystore -destkeypass morphekeystore -destalias morphe \
+            -providerclass org.bouncycastle.jce.provider.BouncyCastleProvider \
+            -providerpath "$BCPROV_JAR"
+          "$BUILDTOOLS/apksigner" sign --min-sdk-version 28 \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --ks "$TMP/morphe-stable.p12" --ks-key-alias morphe \
+            --ks-pass pass:morphekeystore --key-pass pass:morphekeystore \
+            --out "$TMP/morphe-signed.apk" "$TMP/ibrahim-aligned.apk"
+          mv "$TMP/morphe-signed.apk" "$APK"
+          unzip -tq "$APK"
+          "$BUILDTOOLS/zipalign" -c -v 4 "$APK"
+          "$BUILDTOOLS/apksigner" verify --verbose --print-certs "$APK" | tee ibrahim-signature-check.txt
+          grep -qi 'e286ef2db6653474f96be8910bbba71edb4170ea' ibrahim-signature-check.txt || {
+            echo "Final APK is not signed with the known-installable Morphe certificate" >&2
+            exit 1
+          }
+          "$BUILDTOOLS/aapt" dump badging "$APK" | head -n 2 | tee ibrahim-package-check.txt
+          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57448' versionName='2.0'" ibrahim-package-check.txt
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/[^ ]+\.so' > ibrahim-arm64-libs.txt
+          test -s ibrahim-arm64-libs.txt
+          sha256sum "$APK" | tee ibrahim-apk.sha256
+          {
+            echo "Ibrahim player panel: injected into OneVideoPlayerView.setPlayer"
+            echo "Real OneVideoLoadControl: dynamic target/resume/stability policy injected"
+            echo "Initial target: 3000 ms; initial resume: 2000 ms; stability: optional"
+            echo "Package: com.vk.vkvideo.morphe; Version: 2.0 (57448)"
+            echo "ABI: arm64-v8a"
+            echo "Archive, signature, zip alignment and package: verified"
+          } | tee IBRAHIM-APK-VALIDATION.txt
+
+      - name: Disassemble DEX into Smali for player and recommendation analysis
+        if: success()
+        working-directory: vk-video-patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANALYSIS="player-analysis"
+          mkdir -p "$ANALYSIS/smali" "$ANALYSIS/selected" "$RUNNER_TEMP/vk-dex"
+          BAKSMALI="$RUNNER_TEMP/baksmali-3.0.10-fat-release.jar"
+          curl --fail --location --retry 3 --connect-timeout 30 --output "$BAKSMALI" \
+            "https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar"
+          echo "37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  $BAKSMALI" | sha256sum --check -
+          echo "baksmali=3.0.10" > "$ANALYSIS/tool-version.txt"
+          printf "%s\\n" classes3.dex classes4.dex classes6.dex classes7.dex > "$ANALYSIS/dex-list.txt"
+          while IFS= read -r entry; do unzip -Z1 VK_Video_merged.apk | grep -Fxq "$entry" || { echo "Required analysis DEX missing: $entry"; exit 1; }; done < "$ANALYSIS/dex-list.txt"
+          while IFS= read -r entry; do
+            dex_name="${entry%.dex}"
+            dex_file="$RUNNER_TEMP/vk-dex/$entry"
+            output_dir="$ANALYSIS/smali/$dex_name"
+            unzip -p VK_Video_merged.apk "$entry" > "$dex_file"
+            mkdir -p "$output_dir"
+            if java -Xmx4g -jar "$BAKSMALI" disassemble -o "$output_dir" "$dex_file" > "$ANALYSIS/$dex_name.log" 2>&1; then
+              echo "OK $entry" >> "$ANALYSIS/disassembly-status.txt"
+            else
+              echo "FAILED $entry" >> "$ANALYSIS/disassembly-status.txt"
+            fi
+          done < "$ANALYSIS/dex-list.txt"
+          if grep -q '^FAILED ' "$ANALYSIS/disassembly-status.txt"; then
+            echo "One or more required DEX files failed to disassemble:" >&2
+            cat "$ANALYSIS/disassembly-status.txt" >&2
+            exit 1
+          fi
+          while IFS= read -r entry; do
+            dex_dir="$ANALYSIS/smali/${entry%.dex}"
+            smali_file="$(find "$dex_dir" -type f -name '*.smali' -print -quit)"
+            if [[ -z "$smali_file" ]]; then
+              echo "No Smali output found for required DEX: $entry" >&2
+              exit 1
+            fi
+          done < "$ANALYSIS/dex-list.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, shutil
+          root = Path("player-analysis/smali")
+          out = Path("player-analysis/selected")
+          patterns = {
+              "buffer": re.compile(r"bufferForPlayback|bufferedDuration|bufferedPosition|getBufferedPosition|getBufferedPercentage|LoadControl|DefaultLoadControl|OneVideoPlayer", re.I),
+              "recommendations": re.compile(r"RelatedVideos|relatedVideos|VideoRecommendations|recommendation|video_catalog|similar.?video|suggested.?video", re.I),
+              "search": re.compile(r"VideoSearch|SearchSuggest|search.?suggest|suggestion|related.?query|search.?recommend", re.I),
+              "codec": re.compile(r"MediaCodecList|MediaCodecInfo|MediaCodec|sampleMimeType|video/av01|av01|vp09|avc1|video/x-vnd.on2.vp9|TrackSelector|RendererCapabilities|decoder", re.I),
+          }
+          rows = []
+          for path in root.rglob("*.smali"):
+              try:
+                  data = path.read_text(errors="ignore")
+              except OSError:
+                  continue
+              categories = [name for name, pattern in patterns.items() if pattern.search(data)]
+              if categories:
+                  score = sum(len(pattern.findall(data)) for name, pattern in patterns.items() if name in categories)
+                  rows.append((score, path, categories))
+          rows.sort(key=lambda row: (-row[0], str(row[1])))
+          index_lines = ["score\tareas\tclass\tbytes"]
+          for score, path, categories in rows:
+              index_lines.append(str(score) + "\t" + ",".join(categories) + "\t" + str(path) + "\t" + str(path.stat().st_size))
+          Path("player-analysis/candidate-index.tsv").write_text("\n".join(index_lines))
+          copied = 0
+          total = 0
+          priority_prefixes = (
+              "bt7/", "androidx/media3/exoplayer/", "one/video/player/",
+              "one/video/exo/", "ls7/", "com/vk/libvideo/autoplay/",
+              "one/video/view/",
+          )
+          def priority(row):
+              relative = str(row[1].relative_to(root))
+              return 0 if relative.startswith(priority_prefixes) else 1
+          ordered_rows = sorted(rows, key=lambda row: (priority(row), -row[0], str(row[1])))
+          for score, path, categories in ordered_rows:
+              size = path.stat().st_size
+              if copied >= 2500 or total + size > 64 * 1024 * 1024:
+                  continue
+              target = out / path.relative_to(root)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(path, target)
+              copied += 1
+              total += size
+          dex_list = Path("player-analysis/dex-list.txt").read_text().splitlines()
+          status_path = Path("player-analysis/disassembly-status.txt")
+          status = status_path.read_text() if status_path.exists() else "missing"
+          summary_lines = [
+              "DEX files: " + str(len(dex_list)),
+              "Disassembly status:",
+              status,
+              "Candidate classes: " + str(len(rows)),
+              "Copied classes: " + str(copied),
+              "Copied bytes: " + str(total),
+              "Buffer candidates: " + str(sum(1 for row in rows if "buffer" in row[2])),
+              "Recommendation candidates: " + str(sum(1 for row in rows if "recommendations" in row[2])),
+              "Search candidates: " + str(sum(1 for row in rows if "search" in row[2])),
+              "Codec candidates: " + str(sum(1 for row in rows if "codec" in row[2])),
+          ]
+          summary = "\n".join(summary_lines) + "\n"
+          Path("player-analysis/analysis-summary.txt").write_text(summary)
+          print(summary)
+          if not any(root.rglob("*.smali")):
+              raise SystemExit("No Smali files were generated; diagnostic analysis is incomplete.")
+          PY
+          rm -rf "$ANALYSIS/smali" "$RUNNER_TEMP/vk-dex"
+
+      - name: Upload player and recommendation analysis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VK-Video-2.0-player-smali-analysis-${{ github.run_id }}
+          path: vk-video-patches/player-analysis
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Verify APK package, ABI, archive, signature and alignment
+        working-directory: vk-video-patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="vk-video-morphe-cloned.apk"
+          test -s "$APK"
+          unzip -tq "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | head -n 2 | tee patched-package.txt
+          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57448' versionName='2.0'" patched-package.txt
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/[^ ]+\.so' > arm64-native-libs.txt
+          test -s arm64-native-libs.txt
+          grep -q 'lib/arm64-v8a/libvkcore.so' arm64-native-libs.txt
+          grep -q 'lib/arm64-v8a/libvkmedia.so' arm64-native-libs.txt
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | tee signature-check.txt
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -v 4 "$APK"
+          sha256sum "$APK" | tee patched-apk.sha256
+          {
+            echo "Package: com.vk.vkvideo.morphe"
+            echo "Version: 2.0 (57448)"
+            echo "Required ABI: arm64-v8a"
+            echo "Arm64 native library count: $(wc -l < arm64-native-libs.txt)"
+            echo "Archive: valid"
+            echo "Signature: valid"
+            echo "Zip alignment: valid"
+          } | tee APK-VALIDATION.txt
+
+      - name: Upload patched APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VK-Video-Morphe-2.0-57448-ARM64-baseline
+          path: |
+            vk-video-patches/vk-video-morphe-cloned.apk
+            vk-video-patches/patched-apk.sha256
+            vk-video-patches/APK-VALIDATION.txt
+            vk-video-patches/arm64-native-libs.txt
+            vk-video-patches/patched-package.txt
+            vk-video-patches/signature-check.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VK-Video-2.0-build-diagnostics-${{ github.run_id }}
+          path: |
+            vk-video-patches/build-vk-video.log
+            vk-video-patches/original-package.txt
+            vk-video-patches/original-xapk.sha256
+            vk-video-patches/APK-VALIDATION.txt
+            vk-video-patches/arm64-native-libs.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+# Rebuild after fixing IbrahimPanel Java compilation.

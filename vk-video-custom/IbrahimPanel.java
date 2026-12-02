@@ -112,7 +112,7 @@ public final class IbrahimPanel {
         long requiredUs = (long) resumeMs * 1000L;
         if (bufferedDurationUs < requiredUs) {
             STABLE_SINCE.remove(loadControl);
-            return false;
+            return true;
         }
         if (stabilityMs <= 0) {
             STABLE_SINCE.remove(loadControl);

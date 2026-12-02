@@ -240,7 +240,7 @@ public final class IbrahimPanel {
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 2));
-        TextView caption = text(context, label, 10.5f, false);
+        TextView caption = text(context, label, 11, false);
         column.addView(caption);
         input.setTextSize(14f);
         input.setSingleLine(true);

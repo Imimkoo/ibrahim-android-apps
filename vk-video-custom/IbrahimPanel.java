@@ -54,21 +54,30 @@ public final class IbrahimPanel {
         if (existing != null && existing.getParent() == container) return;
 
         TextView button = new TextView(context);
-        button.setText("إبراهيم");
         button.setTextColor(Color.WHITE);
-        button.setTextSize(13f);
+        button.setTextSize(10.5f);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5));
-        button.setBackground(roundRect(0xD91A2433, dp(context, 9)));
+        button.setMaxLines(2);
+        button.setLineSpacing(0f, 0.92f);
+        button.setPadding(dp(context, 7), dp(context, 4), dp(context, 7), dp(context, 4));
+        button.setBackground(roundRect(0xE61A2433, dp(context, 9)));
         button.setElevation(dp(context, 8));
         button.setTag("ibrahim_vk_panel_button");
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                dp(context, 82), dp(context, 38), Gravity.TOP | Gravity.RIGHT);
-        lp.setMargins(0, dp(context, 12), dp(context, 12), 0);
+                dp(context, 116), dp(context, 44), Gravity.TOP | Gravity.RIGHT);
+        lp.setMargins(0, dp(context, 10), dp(context, 10), 0);
         ((FrameLayout) container).addView(button, lp);
         BUTTONS.put(container, button);
+        updateButtonText(button, player);
+        button.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!button.isAttachedToWindow()) return;
+                updateButtonText(button, PLAYERS.get(container));
+                button.postDelayed(this, 1000L);
+            }
+        }, 1000L);
 
         button.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -138,109 +147,121 @@ public final class IbrahimPanel {
         final Object player = PLAYERS.get(container);
         final LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(context, 16), dp(context, 12), dp(context, 16), dp(context, 12));
+        root.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 8));
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-        TextView title = text(context, "لوحة إبراهيم", 20, true);
+        TextView title = text(context, "إبراهيم", 17, true);
         root.addView(title);
 
-        final TextView status = text(context, "جاري قراءة بيانات المشغّل…", 13, false);
-        status.setPadding(0, dp(context, 8), 0, dp(context, 8));
+        final TextView status = text(context, "البفر الأمامي: —", 12, false);
+        status.setPadding(0, dp(context, 3), 0, dp(context, 7));
         root.addView(status);
-
         addDivider(context, root);
 
-        TextView bufferTitle = text(context, "التحكم في البفر", 16, true);
-        root.addView(bufferTitle);
+        TextView heading = text(context, "التحكم في البفر", 14, true);
+        root.addView(heading);
         SharedPreferences p = prefs(context);
-        final EditText target = number(context, String.valueOf(p.getInt("target_ms", 3000) / 1000f));
-        final EditText resume = number(context, String.valueOf(p.getInt("resume_ms", 2000) / 1000f));
+        final EditText target = number(context,
+                String.valueOf(p.getInt("target_ms", 3000) / 1000f));
+        final EditText resume = number(context,
+                String.valueOf(p.getInt("resume_ms", 2000) / 1000f));
+
+        LinearLayout fields = new LinearLayout(context);
+        fields.setOrientation(LinearLayout.HORIZONTAL);
+        fields.setGravity(Gravity.CENTER_VERTICAL);
+        addCompactField(context, fields, "البفر الأمامي (ث)", target);
+        addCompactField(context, fields, "بفر الاستئناف (ث)", resume);
+        root.addView(fields);
+
+        final LinearLayout advanced = new LinearLayout(context);
+        advanced.setOrientation(LinearLayout.VERTICAL);
         final EditText stability = number(context,
                 p.getInt("stability_ms", 0) == 0 ? "" :
                         String.valueOf(p.getInt("stability_ms", 0) / 1000f));
-        addField(context, root, "Buffer Target بالثواني", target);
-        addField(context, root, "Resume بالثواني", resume);
-        addField(context, root, "Stability Period اختياري بالثواني", stability);
+        addCompactField(context, advanced, "ثبات البفر (اختياري، ث)", stability);
+        advanced.setVisibility(View.GONE);
+        root.addView(advanced);
+
+        TextView more = text(context, "إعداد اختياري ▾", 11, false);
+        more.setPadding(0, dp(context, 7), 0, dp(context, 5));
+        root.addView(more);
+        more.setOnClickListener(v -> advanced.setVisibility(
+                advanced.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
 
         Button save = new Button(context);
-        save.setText("حفظ إعدادات البفر");
-        root.addView(save);
+        save.setText("حفظ");
+        save.setAllCaps(false);
+        save.setTextSize(13f);
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 42));
+        saveLp.topMargin = dp(context, 5);
+        root.addView(save, saveLp);
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try {
                     float t = Float.parseFloat(target.getText().toString().trim());
                     float r = Float.parseFloat(resume.getText().toString().trim());
                     String st = stability.getText().toString().trim();
-                    float s = st.isEmpty() ? 0f : Float.parseFloat(st);
+                    float stable = st.isEmpty() ? 0f : Float.parseFloat(st);
                     int targetMs = Math.max(500, Math.min(30000, Math.round(t * 1000f)));
                     int resumeMs = Math.max(250, Math.min(targetMs, Math.round(r * 1000f)));
-                    int stabilityMs = Math.max(0, Math.min(10000, Math.round(s * 1000f)));
+                    int stabilityMs = Math.max(0, Math.min(10000, Math.round(stable * 1000f)));
                     prefs(context).edit()
                             .putInt("target_ms", targetMs)
                             .putInt("resume_ms", resumeMs)
                             .putInt("stability_ms", stabilityMs)
                             .apply();
                     Toast.makeText(context, "تم حفظ إعدادات البفر", Toast.LENGTH_SHORT).show();
+                    updateButtonText((TextView) BUTTONS.get(container), player);
                 } catch (Exception ex) {
                     Toast.makeText(context, "راجع الأرقام المدخلة", Toast.LENGTH_SHORT).show();
                 }
             }
         });
 
-        addDivider(context, root);
-        root.addView(text(context, "البحث والفيديوهات المشابهة", 16, true));
-        final EditText searchQuery = new EditText(context);
-        searchQuery.setSingleLine(true);
-        searchQuery.setTextSize(14);
-        searchQuery.setHint("اكتب كلمة البحث أو موضوع الفيديو");
-        root.addView(searchQuery);
-        Button publicSearch = new Button(context);
-        publicSearch.setText("بحث في الفيديوهات العامة");
-        publicSearch.setAllCaps(false);
-        root.addView(publicSearch);
-        publicSearch.setOnClickListener(v -> openPublicSearch(context,
-                searchQuery.getText().toString(), false));
-        Button similarSearch = new Button(context);
-        similarSearch.setText("العثور على فيديوهات مشابهة");
-        similarSearch.setAllCaps(false);
-        root.addView(similarSearch);
-        similarSearch.setOnClickListener(v -> {
-            String videoTitle = extractVideoTitle(player);
-            String query = videoTitle.isEmpty() ? searchQuery.getText().toString() : videoTitle;
-            if (query.trim().isEmpty()) {
-                Toast.makeText(context, "اكتب موضوعًا أو عنوان الفيديو أولًا", Toast.LENGTH_SHORT).show();
-            } else {
-                openPublicSearch(context, query, true);
-            }
-        });
-        root.addView(text(context,
-                "البحث الخارجي يعرض روابط عامة مفهرسة فقط؛ تشغيل أي فيديو يظل خاضعًا لإتاحة VK وحسابك وقيود العمر والمنطقة.",
-                12, false));
-
-        addDivider(context, root);
-        root.addView(text(context, "الترميزات المتاحة لهذا الفيديو", 16, true));
-        root.addView(text(context,
-                "الأزرار تختار مسارًا موجودًا بالفعل؛ لن تفرض ترميزًا غير متاح.", 12, false));
-
-        LinearLayout codecRow = new LinearLayout(context);
-        codecRow.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView tracks = text(context, "لم تُقرأ المسارات بعد", 12, false);
-        addCodecButton(context, codecRow, "AV1", container, player, "AV1", tracks);
-        addCodecButton(context, codecRow, "VP9", container, player, "VP9", tracks);
-        addCodecButton(context, codecRow, "H.264", container, player, "H264", tracks);
-        root.addView(codecRow);
-        root.addView(tracks);
-
         ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(false);
         scroll.addView(root);
         AlertDialog dialog = new AlertDialog.Builder(context)
-                .setTitle("إبراهيم")
                 .setView(scroll)
                 .setNegativeButton("إغلاق", null)
                 .create();
         dialog.show();
+        readSnapshot(container, player, status, null);
+        if (dialog.getWindow() != null) {
+            int width = Math.min(context.getResources().getDisplayMetrics().widthPixels - dp(context, 28),
+                    dp(context, 360));
+            dialog.getWindow().setLayout(width, LinearLayout.LayoutParams.WRAP_CONTENT);
+        }
+    }
 
-        readSnapshot(container, player, status, tracks);
+    private static void addCompactField(Context context, LinearLayout row,
+                                        String label, EditText input) {
+        LinearLayout column = new LinearLayout(context);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 2));
+        TextView caption = text(context, label, 10.5f, false);
+        column.addView(caption);
+        input.setTextSize(14f);
+        input.setSingleLine(true);
+        input.setSelectAllOnFocus(true);
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 42));
+        inputLp.topMargin = dp(context, 3);
+        column.addView(input, inputLp);
+        row.addView(column, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+    }
+
+    private static void updateButtonText(TextView button, Object player) {
+        if (button == null) return;
+        String ahead = "—";
+        try {
+            long position = numberResult(callNoArgs(player, "getCurrentPosition"));
+            long buffered = numberResult(callNoArgs(player, "m"));
+            ahead = seconds(Math.max(0L, buffered - position));
+        } catch (Throwable ignored) {}
+        button.setText("إبراهيم\nبفر أمامي: " + ahead + " ث");
     }
 
     private static void addCodecButton(Context c, LinearLayout row, String label,

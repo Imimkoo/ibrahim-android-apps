@@ -187,9 +187,18 @@ jobs:
           Path("player-analysis/candidate-index.tsv").write_text("\n".join(index_lines))
           copied = 0
           total = 0
-          for score, path, categories in rows:
+          priority_prefixes = (
+              "bt7/", "androidx/media3/exoplayer/", "one/video/player/",
+              "one/video/exo/", "ls7/", "com/vk/libvideo/autoplay/",
+              "one/video/view/",
+          )
+          def priority(row):
+              relative = str(row[1].relative_to(root))
+              return 0 if relative.startswith(priority_prefixes) else 1
+          ordered_rows = sorted(rows, key=lambda row: (priority(row), -row[0], str(row[1])))
+          for score, path, categories in ordered_rows:
               size = path.stat().st_size
-              if copied >= 350 or total + size > 32 * 1024 * 1024:
+              if copied >= 2500 or total + size > 64 * 1024 * 1024:
                   continue
               target = out / path.relative_to(root)
               target.parent.mkdir(parents=True, exist_ok=True)

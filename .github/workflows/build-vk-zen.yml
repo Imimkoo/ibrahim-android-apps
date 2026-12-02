@@ -1,0 +1,138 @@
+name: Build Ibrahim VK APK
+
+on:
+  push:
+    branches:
+      - ibrahim/vk-zen-1.2.4-base
+    paths:
+      - ".github/workflows/build-vk-zen.yml"
+      - "vk-zen-custom/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build-vk-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout Ibrahim workspace
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check out VK Zen v1.2.4
+        run: git clone --depth 1 --branch v1.2.4 https://github.com/PerfLite/VK-Zen.git vk-zen
+
+      - name: Verify official Gradle 9.8.2 wrapper checksum
+        working-directory: vk-zen
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/^distributionSha256Sum=.*/distributionSha256Sum=21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607/' gradle/wrapper/gradle-wrapper.properties
+          grep '^distributionSha256Sum=' gradle/wrapper/gradle-wrapper.properties
+
+      - name: Apply Ibrahim compatibility overlay
+        run: |
+          set -euo pipefail
+          cp -a vk-zen-custom/overlay/. vk-zen/
+          printf '%s\n' \
+            'Hide feed ads — excluded: upstream v1.2.4 fingerprint does not match VK 8.205.' \
+            'Unlock background music playback — excluded: upstream v1.2.4 fingerprint does not match VK 8.205.' \
+            > vk-zen/patches-skipped.txt
+
+      - name: Download VK 8.205 XAPK from APKPure
+        working-directory: vk-zen
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL='https://d.apkpure.net/b/XAPK/com.vkontakte.android?version=latest'
+          curl --fail --location --retry 3 --retry-delay 3 --connect-timeout 30 \
+            --user-agent 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' \
+            --output vk.xapk "$URL"
+          test "$(stat -c%s vk.xapk)" -gt 150000000
+          unzip -tq vk.xapk
+          mkdir -p original-xapk-inspection
+          unzip -q vk.xapk -d original-xapk-inspection
+          echo "XAPK entries:"
+          find original-xapk-inspection -maxdepth 3 -type f -printf '%P %s bytes\n' | sort | head -40
+          test "$(find original-xapk-inspection -name '*.apk' -type f | wc -l)" -ge 2
+          sha256sum vk.xapk | tee original-apk.sha256
+          file vk.xapk
+
+      - name: Point Morphe runner at the XAPK bundle
+        working-directory: vk-zen
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/file("vk.apk")/file("vk.xapk")/' patches/build.gradle.kts
+          grep 'val inputApk' patches/build.gradle.kts
+
+      - name: Prepare base APK and build VK 8.205
+        working-directory: vk-zen
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_APK="original-xapk-inspection/com.vkontakte.android.apk"
+          test -s "$BASE_APK"
+          cp "$BASE_APK" vk.apk
+          echo "Prepared base APK:"
+          stat -c '%n %s bytes' vk.apk
+          sha256sum vk.apk
+          chmod +x ./gradlew
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace :patches:patchVk 2>&1 | tee build.log
+      - name: Verify patched APK archive and signature
+        working-directory: vk-zen
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s vk-morphe-cloned.apk
+          unzip -tq vk-morphe-cloned.apk
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs vk-morphe-cloned.apk | tee signature-check.txt
+          "$AAPT" dump badging vk-morphe-cloned.apk | head -n 8 | tee package-check.txt
+          grep -q "package: name='com.vkontakte.android.morphe'" package-check.txt
+          grep -q "versionName='8.205'" package-check.txt
+          sha256sum vk-morphe-cloned.apk | tee patched-apk.sha256
+          zipalign="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
+          "$zipalign" -c -v 4 vk-morphe-cloned.apk
+
+      - name: Upload ready APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ibrahim-VK-Zen-8.205-APK
+          path: |
+            vk-zen/vk-morphe-cloned.apk
+            vk-zen/patched-apk.sha256
+            vk-zen/signature-check.txt
+            vk-zen/package-check.txt
+            vk-zen/original-apk.sha256
+            vk-zen/patches-skipped.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VK-8.205-build-log-${{ github.run_id }}
+          path: vk-zen/build.log
+          if-no-files-found: ignore
+          retention-days: 14

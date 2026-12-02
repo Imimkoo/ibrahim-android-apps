@@ -124,8 +124,9 @@ public final class IbrahimPanel {
             STABLE_SINCE.put(loadControl, now);
             return false;
         }
+        if (started.longValue() < 0L) return true;
         if (now - started < stabilityMs) return false;
-        STABLE_SINCE.remove(loadControl);
+        STABLE_SINCE.put(loadControl, -1L);
         return true;
     }
 

@@ -142,6 +142,68 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :patches:patchVkVideo 2>&1 | tee build-vk-video.log
 
+      - name: Bump clone version code for in-place Android update
+        working-directory: vk-video-patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import os, struct
+          apk = Path("vk-video-morphe-cloned.apk")
+          tmp = apk.with_suffix(".versioned.apk")
+          with ZipFile(apk, "r") as src:
+              infos = src.infolist()
+              manifest = bytearray(src.read("AndroidManifest.xml"))
+              strings = {}
+              off = struct.unpack_from("<H", manifest, 2)[0]
+              while off < len(manifest):
+                  typ, hsize, size = struct.unpack_from("<HHI", manifest, off)
+                  if typ == 0x0001:
+                      count, styles, flags, strings_start, styles_start = struct.unpack_from("<IIIII", manifest, off + 8)
+                      utf8 = bool(flags & 0x100)
+                      for i in range(count):
+                          rel = struct.unpack_from("<I", manifest, off + hsize + i * 4)[0]
+                          p = off + strings_start + rel
+                          if utf8:
+                              def length8(pos):
+                                  first = manifest[pos]
+                                  if first & 0x80:
+                                      return ((first & 0x7f) << 8) | manifest[pos + 1], pos + 2
+                                  return first, pos + 1
+                              _, p = length8(p)
+                              n, p = length8(p)
+                              strings[i] = bytes(manifest[p:p+n]).decode("utf-8", "replace")
+                          else:
+                              n = struct.unpack_from("<H", manifest, p)[0]
+                              strings[i] = bytes(manifest[p+2:p+2+n*2]).decode("utf-16le", "replace")
+                  off += size
+              changed = 0
+              off = struct.unpack_from("<H", manifest, 2)[0]
+              while off < len(manifest):
+                  typ, hsize, size = struct.unpack_from("<HHI", manifest, off)
+                  if typ == 0x0102:
+                      ext = off + 16
+                      attr_start, attr_size, attr_count = struct.unpack_from("<HHH", manifest, ext + 8)
+                      first_attr = ext + attr_start
+                      for i in range(attr_count):
+                          a = first_attr + i * attr_size
+                          name_idx = struct.unpack_from("<I", manifest, a + 4)[0]
+                          if strings.get(name_idx) == "versionCode":
+                              struct.pack_into("<I", manifest, a + 16, 57449)
+                              changed += 1
+                  off += size
+              if changed != 1:
+                  raise SystemExit("Expected exactly one versionCode attribute, found " + str(changed))
+              with ZipFile(tmp, "w", allowZip64=True) as dst:
+                  for info in infos:
+                      data = bytes(manifest) if info.filename == "AndroidManifest.xml" else src.read(info.filename)
+                      dst.writestr(info, data)
+          os.replace(tmp, apk)
+          print("Updated clone versionCode to 57449.")
+          PY
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging vk-video-morphe-cloned.apk | grep -q "versionCode='57449' versionName='2.0'"
       - name: Integrate Ibrahim panel and real Media3 buffer controls
         working-directory: vk-video-patches
         shell: bash
@@ -337,7 +399,7 @@ jobs:
             exit 1
           }
           "$BUILDTOOLS/aapt" dump badging "$APK" | head -n 2 | tee ibrahim-package-check.txt
-          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57448' versionName='2.0'" ibrahim-package-check.txt
+          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57449' versionName='2.0'" ibrahim-package-check.txt
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/[^ ]+\.so' > ibrahim-arm64-libs.txt
           test -s ibrahim-arm64-libs.txt
           sha256sum "$APK" | tee ibrahim-apk.sha256
@@ -345,7 +407,7 @@ jobs:
             echo "Ibrahim player panel: injected into OneVideoPlayerView.setPlayer"
             echo "Real OneVideoLoadControl: dynamic target/resume/stability policy injected"
             echo "Initial target: 3000 ms; initial resume: 2000 ms; stability: optional"
-            echo "Package: com.vk.vkvideo.morphe; Version: 2.0 (57448)"
+            echo "Package: com.vk.vkvideo.morphe; Version: 2.0 (57449)"
             echo "ABI: arm64-v8a"
             echo "Archive, signature, zip alignment and package: verified"
           } | tee IBRAHIM-APK-VALIDATION.txt
@@ -477,7 +539,7 @@ jobs:
           test -s "$APK"
           unzip -tq "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | head -n 2 | tee patched-package.txt
-          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57448' versionName='2.0'" patched-package.txt
+          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57449' versionName='2.0'" patched-package.txt
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/[^ ]+\.so' > arm64-native-libs.txt
           test -s arm64-native-libs.txt
           grep -q 'lib/arm64-v8a/libvkcore.so' arm64-native-libs.txt
@@ -499,7 +561,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: VK-Video-Morphe-2.0-57448-ARM64-baseline
+          name: VK-Video-Morphe-2.0-57449-ARM64-update
           path: |
             vk-video-patches/vk-video-morphe-cloned.apk
             vk-video-patches/patched-apk.sha256

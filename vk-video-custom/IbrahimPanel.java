@@ -39,6 +39,8 @@ public final class IbrahimPanel {
             Collections.synchronizedMap(new WeakHashMap<View, View>());
     private static final Map<Object, Long> STABLE_SINCE =
             Collections.synchronizedMap(new WeakHashMap<Object, Long>());
+    private static final Map<Object, Boolean> DATA_SAVER_APPLIED =
+            Collections.synchronizedMap(new WeakHashMap<Object, Boolean>());
     private static volatile Context appContext;
 
     private IbrahimPanel() {}
@@ -67,6 +69,7 @@ public final class IbrahimPanel {
         lp.setMargins(0, dp(context, 12), dp(context, 12), 0);
         ((FrameLayout) container).addView(button, lp);
         BUTTONS.put(container, button);
+        scheduleDataSaverTrack(container, player, 0);
 
         button.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -206,16 +209,20 @@ public final class IbrahimPanel {
                     .putBoolean("data_saver_search_recommendations", checked)
                     .apply();
             String message = checked
-                    ? "تم تفعيل توفير البيانات: المعاينات لن تعمل تلقائيًا"
-                    : "تم السماح بتشغيل المعاينات تلقائيًا";
+                    ? "تم تفعيل وضع توفير البيانات"
+                    : "تم إيقاف وضع توفير البيانات";
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
+            if (checked) {
+                DATA_SAVER_APPLIED.remove(player);
+                applyDataSaverTrack(container, player, status);
+            }
         });
         root.addView(dataSaver);
         root.addView(text(context,
-                "نتائج البحث والتوصيات تظل ظاهرة. التشغيل الكامل يظل متاحًا عند فتح الفيديو بنفسك.",
+                "عند توفر مسارات الجودة، يختار التطبيق 480p أو أقل تلقائيًا للمشغل الحالي. لا يتم فرض مسار غير موجود.",
                 12, false));
         root.addView(text(context,
-                "جودة بدء التشغيل الافتراضية في هذه النسخة: 480p، ويمكنك تغييرها يدويًا من مشغل الفيديو.",
+                "هذا يخفض بيانات الفيديوهات التي تستخدم نفس مشغل الفيديو، وقد لا يشمل معاينات تستخدم مشغلًا منفصلًا.",
                 12, false));
 
         addDivider(context, root);
@@ -285,12 +292,7 @@ public final class IbrahimPanel {
                     if (match == null) {
                         message = "لا يوجد مسار " + codec + " لهذا الفيديو";
                     } else {
-                        Method select = null;
-                        for (Method m : player.getClass().getMethods()) {
-                            if ("I0".equals(m.getName()) && m.getParameterTypes().length == 1) {
-                                select = m; break;
-                            }
-                        }
+                        Method select = findTrackSelector(player, match);
                         if (select == null) {
                             message = "واجهة اختيار المسار غير متاحة";
                         } else {
@@ -338,12 +340,15 @@ public final class IbrahimPanel {
                     StringBuilder names = new StringBuilder();
                     for (Object t : list) {
                         String c = codecOf(t);
+                        int h = heightOf(t);
                         if ("AV1".equals(c)) av1++;
                         else if ("VP9".equals(c)) vp9++;
                         else if ("H264".equals(c)) h264++;
                         else other++;
                         if (names.length() > 0) names.append("\n");
-                        names.append(c).append(" — ").append(safeString(t, 160));
+                        names.append(c);
+                        if (h > 0) names.append(" · ").append(h).append("p");
+                        names.append(" — ").append(safeString(t, 160));
                     }
                     snapshot = "ترميز المسار الحالي: " + currentCodec +
                             "\nالمخزن أمام موضع التشغيل: " + seconds(ahead) + " ث" +
@@ -372,6 +377,116 @@ public final class IbrahimPanel {
                                 tracksText.getText().toString().startsWith("لم تُقرأ"))) {
                             tracksText.setText(b);
                         }
+                    }
+                });
+            }
+        });
+    }
+
+    private static Method findTrackSelector(Object player, Object track) {
+        if (player == null || track == null) return null;
+        for (Method m : player.getClass().getMethods()) {
+            if ("O".equals(m.getName()) && m.getParameterTypes().length == 1
+                    && m.getParameterTypes()[0].isInstance(track)) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    /** Track c stores its Media3 format in field c; xu7/c.f is the video height. */
+    private static int heightOf(Object track) {
+        if (track == null) return -1;
+        try {
+            Field formatField = findField(track.getClass(), "c");
+            if (formatField == null) return -1;
+            formatField.setAccessible(true);
+            Object format = formatField.get(track);
+            if (format == null) return -1;
+            Field heightField = findField(format.getClass(), "f");
+            if (heightField == null) return -1;
+            heightField.setAccessible(true);
+            Object value = heightField.get(format);
+            return value instanceof Number ? ((Number) value).intValue() : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private static void scheduleDataSaverTrack(final View container,
+                                               final Object player,
+                                               final int attempt) {
+        if (player == null || attempt > 2) return;
+        long delay = attempt == 0 ? 350L : (attempt == 1 ? 900L : 1800L);
+        container.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!prefs(container.getContext())
+                        .getBoolean("data_saver_search_recommendations", true)) return;
+                applyDataSaverTrack(container, player, null);
+                if (!Boolean.TRUE.equals(DATA_SAVER_APPLIED.get(player)) && attempt < 2) {
+                    scheduleDataSaverTrack(container, player, attempt + 1);
+                }
+            }
+        }, delay);
+    }
+
+    private static void applyDataSaverTrack(final View container,
+                                            final Object player,
+                                            final TextView result) {
+        if (player == null) return;
+        postToPlayer(player, new Runnable() {
+            @Override public void run() {
+                String message;
+                try {
+                    if (Boolean.TRUE.equals(DATA_SAVER_APPLIED.get(player))) {
+                        message = "وضع توفير البيانات مطبق بالفعل";
+                    } else {
+                        Object value = callNoArgs(player, "h0");
+                        List<?> list = value instanceof List ? (List<?>) value : new ArrayList<Object>();
+                        Object best = null;
+                        int bestHeight = -1;
+                        int fallbackHeight = Integer.MAX_VALUE;
+                        Object fallback = null;
+                        for (Object track : list) {
+                            int height = heightOf(track);
+                            if (height <= 0) continue;
+                            if (height < fallbackHeight) {
+                                fallbackHeight = height;
+                                fallback = track;
+                            }
+                            if (height <= 480 && height > bestHeight) {
+                                bestHeight = height;
+                                best = track;
+                            }
+                        }
+                        if (best == null) {
+                            best = fallback;
+                            bestHeight = best == null ? -1 : fallbackHeight;
+                        }
+                        if (best == null || bestHeight <= 0) {
+                            message = "لم أجد مسار جودة يمكن قياس ارتفاعه؛ لم أغير الفيديو";
+                        } else {
+                            Method selector = findTrackSelector(player, best);
+                            if (selector == null) {
+                                message = "واجهة اختيار الجودة غير متاحة؛ لم أغير الفيديو";
+                            } else {
+                                Object accepted = selector.invoke(player, best);
+                                if (Boolean.TRUE.equals(accepted)) {
+                                    DATA_SAVER_APPLIED.put(player, Boolean.TRUE);
+                                    message = "تم اختيار جودة " + bestHeight + "p لتوفير البيانات";
+                                } else {
+                                    message = "المشغل لم يقبل طلب جودة " + bestHeight + "p";
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable error) {
+                    message = "تعذر تطبيق توفير البيانات: " + error.getClass().getSimpleName();
+                }
+                final String output = message;
+                container.post(new Runnable() {
+                    @Override public void run() {
+                        if (result != null) result.setText(output);
                     }
                 });
             }

@@ -1,0 +1,96 @@
+name: VK Video Red ARM64 APK
+
+on:
+  push:
+    branches:
+      - ibrahim/vk-video-red-arm64
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-vk-video:
+    name: Patch VK Video 1.168 for ARM64
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout VK Video Morphe patch source
+        uses: actions/checkout@v4
+        with:
+          repository: PerfLite/morphe-patches-vk-video
+          ref: main
+          path: vk-patches
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: vk-patches/**/*.gradle*
+
+      - name: Download official VK Video 1.168 ARM64 XAPK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p source
+          curl --fail --location --retry 3 --retry-all-errors \
+            --connect-timeout 30 --max-time 600 \
+            'https://d.apkpure.net/b/XAPK/com.vk.vkvideo?nc=arm64-v8a&sv=28&versionCode=54200' \
+            -o source/vk-video-1.168-arm64.xapk
+          echo 'eb076ad7b74a6f35a7560b2ea94e0f7eb30fabe3a97657de6cbc32dd492b4530  source/vk-video-1.168-arm64.xapk' | sha256sum --check
+          unzip -t source/vk-video-1.168-arm64.xapk >/dev/null
+          cp source/vk-video-1.168-arm64.xapk vk-patches/vk-video-source.apks
+
+      - name: Set up Android build tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install APK verification tools
+        shell: bash
+        run: sdkmanager 'build-tools;35.0.0'
+
+      - name: Build and patch signed VK Video APK
+        working-directory: vk-patches
+        env:
+          GITHUB_ACTOR: \${{ github.actor }}
+          GITHUB_TOKEN: \${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :patches:patchVkVideo
+          test -s vk-video-morphe-cloned.apk
+          unzip -t vk-video-morphe-cloned.apk >/dev/null
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs vk-video-morphe-cloned.apk | tee verification-signature.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging vk-video-morphe-cloned.apk | tee verification-badging.txt
+          grep -F "package: name='com.vk.vkvideo.morphe'" verification-badging.txt
+          unzip -Z1 vk-video-morphe-cloned.apk | grep -q '^lib/arm64-v8a/'
+          if unzip -Z1 vk-video-morphe-cloned.apk | grep -q '^lib/armeabi-v7a/'; then
+            echo 'Unexpected 32-bit native libraries found in ARM64 build' >&2
+            exit 1
+          fi
+          sha256sum vk-video-morphe-cloned.apk | tee final-sha256.txt
+          {
+            echo 'App: VK Video'
+            echo 'Source: VK Video 1.168 ARM64 XAPK'
+            echo 'Package: com.vk.vkvideo.morphe'
+            echo 'Architecture: arm64-v8a only'
+            echo 'Patches: player/feed/banner ads, video quality, security, telemetry, VPN, native signature, clone and icon'
+            cat final-sha256.txt
+          } > verification-report.txt
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vk-video-red-1.168-morphe-arm64
+          path: |
+            vk-patches/vk-video-morphe-cloned.apk
+            vk-patches/verification-report.txt
+            vk-patches/final-sha256.txt
+            vk-patches/verification-signature.txt
+            vk-patches/verification-badging.txt
+          if-no-files-found: error
+          retention-days: 30

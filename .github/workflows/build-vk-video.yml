@@ -241,7 +241,7 @@ jobs:
           else
             java -jar "$SMALI" assemble "$LOAD_ROOT" -o "$TMP/$LOAD_DEX-patched.dex"
           fi
-          javac -source 8 -target 8 -classpath "$ANDROID_JAR" -d "$TMP/classes" vk-video-custom/IbrahimPanel.java
+          javac -source 8 -target 8 -classpath "$ANDROID_JAR" -d "$TMP/classes" ../vk-video-custom/IbrahimPanel.java
           "$BUILDTOOLS/d8" --min-api 28 --lib "$ANDROID_JAR" --output "$TMP/panel-dex" $(find "$TMP/classes" -type f -name '*.class' -print)
           test -s "$TMP/panel-dex/classes.dex"
           unzip -Z1 "$APK" | grep -Fxq classes14.dex

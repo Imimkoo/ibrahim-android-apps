@@ -153,7 +153,8 @@ jobs:
           fi
           while IFS= read -r entry; do
             dex_dir="$ANALYSIS/smali/${entry%.dex}"
-            if ! find "$dex_dir" -type f -name '*.smali' -print -quit | grep -q .; then
+            smali_file="$(find "$dex_dir" -type f -name '*.smali' -print -quit)"
+            if [[ -z "$smali_file" ]]; then
               echo "No Smali output found for required DEX: $entry" >&2
               exit 1
             fi

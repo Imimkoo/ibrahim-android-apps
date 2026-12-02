@@ -36,6 +36,9 @@ public final class IbrahimPanel {
             Collections.synchronizedMap(new WeakHashMap<View, Object>());
     private static final Map<View, View> BUTTONS =
             Collections.synchronizedMap(new WeakHashMap<View, View>());
+    private static final Map<Object, Long> STABLE_SINCE =
+            Collections.synchronizedMap(new WeakHashMap<Object, Long>());
+    private static volatile Context appContext;
 
     private IbrahimPanel() {}
 
@@ -43,6 +46,7 @@ public final class IbrahimPanel {
         if (!(container instanceof FrameLayout)) return;
         PLAYERS.put(container, player);
         final Context context = container.getContext();
+        appContext = context.getApplicationContext();
         View existing = BUTTONS.get(container);
         if (existing != null && existing.getParent() == container) return;
 
@@ -87,6 +91,42 @@ public final class IbrahimPanel {
 
     private static SharedPreferences prefs(Context c) {
         return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    public static long getTargetBufferUs() {
+        Context c = appContext;
+        int ms = c == null ? 3000 : getTargetMs(c);
+        return (long) Math.max(500, Math.min(30000, ms)) * 1000L;
+    }
+
+    public static long getResumeBufferUs() {
+        Context c = appContext;
+        int ms = c == null ? 2000 : getResumeMs(c);
+        return (long) Math.max(250, Math.min(30000, ms)) * 1000L;
+    }
+
+    public static boolean shouldStartAfterBufferStable(Object loadControl, long bufferedDurationUs) {
+        Context c = appContext;
+        int resumeMs = c == null ? 2000 : getResumeMs(c);
+        int stabilityMs = c == null ? 0 : getStabilityMs(c);
+        long requiredUs = (long) resumeMs * 1000L;
+        if (bufferedDurationUs < requiredUs) {
+            STABLE_SINCE.remove(loadControl);
+            return false;
+        }
+        if (stabilityMs <= 0) {
+            STABLE_SINCE.remove(loadControl);
+            return true;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        Long started = STABLE_SINCE.get(loadControl);
+        if (started == null) {
+            STABLE_SINCE.put(loadControl, now);
+            return false;
+        }
+        if (now - started < stabilityMs) return false;
+        STABLE_SINCE.remove(loadControl);
+        return true;
     }
 
     private static void showPanel(final View container) {

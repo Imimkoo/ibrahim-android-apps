@@ -373,6 +373,13 @@ public final class IbrahimPanel {
         });
     }
 
+    private static int codecPriority(String codec) {
+        if ("AV1".equals(codec)) return 3;
+        if ("VP9".equals(codec)) return 2;
+        if ("H264".equals(codec)) return 1;
+        return 0;
+    }
+
     private static Method findTrackSelector(Object player, Object track) {
         if (player == null || track == null) return null;
         for (Method m : player.getClass().getMethods()) {
@@ -435,17 +442,27 @@ public final class IbrahimPanel {
                         List<?> list = value instanceof List ? (List<?>) value : new ArrayList<Object>();
                         Object best = null;
                         int bestHeight = -1;
+                        int bestCodecRank = -1;
                         int fallbackHeight = Integer.MAX_VALUE;
+                        int fallbackCodecRank = -1;
                         Object fallback = null;
                         for (Object track : list) {
                             int height = heightOf(track);
                             if (height <= 0) continue;
-                            if (height < fallbackHeight) {
+                            String codec = codecOf(track);
+                            String mime = mimeFor(codec);
+                            if (mime != null && !decoderAvailable(mime)) continue;
+                            int codecRank = codecPriority(codec);
+                            if (height < fallbackHeight ||
+                                    (height == fallbackHeight && codecRank > fallbackCodecRank)) {
                                 fallbackHeight = height;
+                                fallbackCodecRank = codecRank;
                                 fallback = track;
                             }
-                            if (height <= 480 && height > bestHeight) {
+                            if (height <= 480 && (height > bestHeight ||
+                                    (height == bestHeight && codecRank > bestCodecRank))) {
                                 bestHeight = height;
+                                bestCodecRank = codecRank;
                                 best = track;
                             }
                         }

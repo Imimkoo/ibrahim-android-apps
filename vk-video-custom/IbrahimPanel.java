@@ -48,6 +48,7 @@ public final class IbrahimPanel {
     public static void attach(final View container, final Object player) {
         if (!(container instanceof FrameLayout)) return;
         PLAYERS.put(container, player);
+        DATA_SAVER_APPLIED.remove(player);
         final Context context = container.getContext();
         appContext = context.getApplicationContext();
         scheduleDataSaverTrack(container, player, 0);

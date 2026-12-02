@@ -54,6 +54,28 @@ jobs:
           cd vk-video-patches
           git checkout d9efa481e14d9cf687c2febcb7cd94663a424306
 
+      - name: Keep the stable Morphe signing identity and remove forced video quality
+        working-directory: vk-video-patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("patches/src/main/kotlin/app/morphe/patches/vkvideo/VkVideoPatcherRunner.kt")
+          s = p.read_text()
+          for old in (
+              "import app.morphe.patches.vkvideo.video.videoQualityPatch\\n",
+              "            videoQualityPatch,\\n",
+          ):
+              if old not in s:
+                  raise SystemExit("Expected forced-quality patch registration not found; refusing unsafe edit")
+              s = s.replace(old, "", 1)
+          p.write_text(s)
+          print("Removed VideoQualityPatch; no automatic 1080p/480p quality override will be applied.")
+          PY
+          test -s patches/morphe.bks
+          echo "Stable Morphe keystore found."
+
       - name: Add experimental VK Video 2.0 target and XAPK support
         shell: bash
         run: |
@@ -259,45 +281,61 @@ jobs:
           fi
           cp "$TMP/panel-dex/classes.dex" "$TMP/apk-root/classes15.dex"
           find "$TMP/apk-root/META-INF" -type f \( -iname '*.RSA' -o -iname '*.DSA' -o -iname '*.EC' -o -iname '*.SF' -o -iname 'MANIFEST.MF' \) -delete 2>/dev/null || true
-          # Rebuild a deterministic single-file APK and store native .so files uncompressed.
-          # This avoids installer extraction edge cases after the Morphe multi-APK merge.
-          python3 - "$TMP/apk-root" "$TMP/ibrahim-unsigned.apk" <<'PY'
+          # Rebuild while preserving the original Morphe ZIP compression for every existing entry.
+          # In particular, keep native libraries compressed exactly as in the known-installable APK.
+          python3 - "$APK" "$TMP/apk-root" "$TMP/ibrahim-unsigned.apk" <<'PY'
           from pathlib import Path
-          from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
+          from zipfile import ZipFile, ZIP_DEFLATED
           import sys
-          root = Path(sys.argv[1])
-          output = Path(sys.argv[2])
-          with ZipFile(output, "w", allowZip64=True) as apk:
+          source = Path(sys.argv[1])
+          root = Path(sys.argv[2])
+          output = Path(sys.argv[3])
+          with ZipFile(source, "r") as original, ZipFile(output, "w", allowZip64=True) as apk:
+              methods = {i.filename: i.compress_type for i in original.infolist()}
               for path in sorted(root.rglob("*")):
                   if not path.is_file():
                       continue
                   name = path.relative_to(root).as_posix()
-                  method = ZIP_STORED if name.startswith("lib/") and name.endswith(".so") else ZIP_DEFLATED
+                  method = methods.get(name, ZIP_DEFLATED)
                   apk.write(path, name, compress_type=method, compresslevel=9 if method == ZIP_DEFLATED else None)
           with ZipFile(output) as apk:
               names = apk.namelist()
               if len(names) != len(set(names)):
                   raise SystemExit("Duplicate APK ZIP entries detected")
               libs = [i for i in apk.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
-              if not libs or any(i.compress_type != ZIP_STORED for i in libs):
-                  raise SystemExit("Native libraries must be stored uncompressed")
+              if not libs or any(i.compress_type != 8 for i in libs):
+                  raise SystemExit("Native library compression differs from the known-installable Morphe APK")
               if not any(n == "AndroidManifest.xml" for n in names):
                   raise SystemExit("AndroidManifest.xml missing from rebuilt APK")
-          print(f"Rebuilt APK: {len(names)} unique entries; {len(libs)} uncompressed native libraries")
+          print(f"Rebuilt APK: {len(names)} unique entries; preserved compression for {len(libs)} native libraries")
           PY
-          "$BUILDTOOLS/zipalign" -f -p 4 "$TMP/ibrahim-unsigned.apk" "$TMP/ibrahim-aligned.apk"
-          keytool -genkeypair -noprompt -keystore "$TMP/ibrahim-test.keystore" -storepass "vkvideo-build" \
-            -keypass "vkvideo-build" -alias ibrahim -dname "CN=Ibrahim VK Video,O=Ibrahim,C=EG" \
-            -keyalg RSA -keysize 2048 -validity 10000
+          "$BUILDTOOLS/zipalign" -f 4 "$TMP/ibrahim-unsigned.apk" "$TMP/ibrahim-aligned.apk"
+
+          # Reuse the exact stable Morphe BKS identity used by the only APK confirmed installable.
+          BCPROV_JAR="$(find "$HOME/.gradle/caches/modules-2/files-2.1" -type f -name 'bcprov-*.jar' | sort -V | tail -n 1)"
+          test -n "$BCPROV_JAR" || { echo "BouncyCastle provider JAR not found in Gradle cache" >&2; exit 1; }
+          MORPHE_KEYSTORE="$PWD/patches/morphe.bks"
+          test -s "$MORPHE_KEYSTORE"
+          keytool -importkeystore -noprompt \
+            -srckeystore "$MORPHE_KEYSTORE" -srcstoretype BKS \
+            -srcstorepass morphekeystore -srcalias morphe -srckeypass morphekeystore \
+            -destkeystore "$TMP/morphe-stable.p12" -deststoretype PKCS12 \
+            -deststorepass morphekeystore -destkeypass morphekeystore -destalias morphe \
+            -providerclass org.bouncycastle.jce.provider.BouncyCastleProvider \
+            -providerpath "$BCPROV_JAR"
           "$BUILDTOOLS/apksigner" sign --min-sdk-version 28 \
             --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-            --ks "$TMP/ibrahim-test.keystore" --ks-key-alias ibrahim \
-            --ks-pass pass:vkvideo-build --key-pass pass:vkvideo-build \
-            --out "$TMP/ibrahim-signed.apk" "$TMP/ibrahim-aligned.apk"
-          mv "$TMP/ibrahim-signed.apk" "$APK"
+            --ks "$TMP/morphe-stable.p12" --ks-key-alias morphe \
+            --ks-pass pass:morphekeystore --key-pass pass:morphekeystore \
+            --out "$TMP/morphe-signed.apk" "$TMP/ibrahim-aligned.apk"
+          mv "$TMP/morphe-signed.apk" "$APK"
           unzip -tq "$APK"
           "$BUILDTOOLS/zipalign" -c -v 4 "$APK"
           "$BUILDTOOLS/apksigner" verify --verbose --print-certs "$APK" | tee ibrahim-signature-check.txt
+          grep -qi 'e286ef2db6653474f96be8910bbba71edb4170ea' ibrahim-signature-check.txt || {
+            echo "Final APK is not signed with the known-installable Morphe certificate" >&2
+            exit 1
+          }
           "$BUILDTOOLS/aapt" dump badging "$APK" | head -n 2 | tee ibrahim-package-check.txt
           grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57448' versionName='2.0'" ibrahim-package-check.txt
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/[^ ]+\.so' > ibrahim-arm64-libs.txt

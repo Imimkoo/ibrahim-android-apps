@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/build-vk-video.yml"
       - ".github/workflows/validate-vk-workflow.yml"
+      - "vk-video-custom/**"
 
 permissions:
   contents: read

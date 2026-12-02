@@ -1,4 +1,4 @@
-name: Build Ibrahim VK Video APK
+name: Build VK Video baseline APK and inspect player internals
 
 on:
   push:
@@ -119,95 +119,98 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :patches:patchVkVideo 2>&1 | tee build-vk-video.log
 
-      - name: Decompile player internals for custom feature development
+      - name: Disassemble DEX into Smali for player and recommendation analysis
         if: success()
         continue-on-error: true
         working-directory: vk-video-patches
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --connect-timeout 30 \
-            --output "$RUNNER_TEMP/jadx.zip" \
-            "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip"
-          echo "1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3  $RUNNER_TEMP/jadx.zip" | sha256sum --check -
-          mkdir -p "$RUNNER_TEMP/jadx"
-          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
-          chmod +x "$RUNNER_TEMP/jadx"/bin/jadx
-          test -s VK_Video_merged.apk
-          export JAVA_TOOL_OPTIONS="-Xmx5g"
-          "$RUNNER_TEMP/jadx/bin/jadx" --threads-count 4 --no-res --show-bad-code \
-            --output-dir "$RUNNER_TEMP/vkvideo-decompiled" VK_Video_merged.apk
+          ANALYSIS="player-analysis"
+          mkdir -p "$ANALYSIS/smali" "$ANALYSIS/selected" "$RUNNER_TEMP/vk-dex"
+          BAKSMALI="$RUNNER_TEMP/baksmali-3.0.10-fat-release.jar"
+          curl --fail --location --retry 3 --connect-timeout 30 --output "$BAKSMALI" \
+            "https://github.com/baksmali/smali/releases/download/v3.0.10/baksmali-3.0.10-fat-release.jar"
+          echo "37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  $BAKSMALI" | sha256sum --check -
+          echo "baksmali=3.0.10" > "$ANALYSIS/tool-version.txt"
+          unzip -Z1 VK_Video_merged.apk | grep -E "^classes([0-9]+)?\.dex$" | sort -V > "$ANALYSIS/dex-list.txt"
+          test -s "$ANALYSIS/dex-list.txt"
+          while IFS= read -r entry; do
+            dex_name="\${entry%.dex}"
+            dex_file="$RUNNER_TEMP/vk-dex/$entry"
+            output_dir="$ANALYSIS/smali/$dex_name"
+            unzip -p VK_Video_merged.apk "$entry" > "$dex_file"
+            mkdir -p "$output_dir"
+            if java -Xmx4g -jar "$BAKSMALI" disassemble -o "$output_dir" "$dex_file" > "$ANALYSIS/$dex_name.log" 2>&1; then
+              echo "OK $entry" >> "$ANALYSIS/disassembly-status.txt"
+            else
+              echo "FAILED $entry" >> "$ANALYSIS/disassembly-status.txt"
+            fi
+          done < "$ANALYSIS/dex-list.txt"
           python3 - <<'PY'
           from pathlib import Path
           import re, shutil
-
-          base = Path("/home/runner/work/_temp/vkvideo-decompiled")
-          root = base / "sources"
-          if not root.exists():
-              root = base
-          if not any(root.rglob("*.java")):
-              raise SystemExit(f"No decompiled Java source files under {root}")
-          out = Path("player-analysis")
-          out.mkdir(exist_ok=True)
-          patterns = [
-              re.compile(x, re.I) for x in [
-                  r"OneVideoPlayer", r"bufferForPlayback", r"bufferedPosition",
-                  r"bufferedDuration", r"DefaultLoadControl", r"LoadControl",
-                  r"MediaCodecList", r"video/av01", r"av01", r"vp09", r"avc1",
-                  r"TrackGroup", r"TrackSelection", r"ExoPlayer", r"androidx\.media3",
-                  r"getBufferedPosition", r"getBufferedPercentage",
-                  r"getCurrentPosition", r"PlaybackParameters", r"VideoQuality",
-              ]
-          ]
-          candidates = []
-          for p in root.rglob("*.java"):
+          root = Path("player-analysis/smali")
+          out = Path("player-analysis/selected")
+          patterns = {
+              "buffer": re.compile(r"bufferForPlayback|bufferedDuration|bufferedPosition|getBufferedPosition|getBufferedPercentage|LoadControl|DefaultLoadControl|OneVideoPlayer", re.I),
+              "recommendations": re.compile(r"RelatedVideos|relatedVideos|VideoRecommendations|recommendation|video_catalog|similar.?video|suggested.?video", re.I),
+              "search": re.compile(r"VideoSearch|SearchSuggest|search.?suggest|suggestion|related.?query|search.?recommend", re.I),
+          }
+          rows = []
+          for path in root.rglob("*.smali"):
               try:
-                  data = p.read_text(errors="ignore")
+                  data = path.read_text(errors="ignore")
               except OSError:
                   continue
-              hits = [rx.pattern for rx in patterns if rx.search(data)]
-              if hits:
-                  score = sum(1 for h in hits if h.lower() in {
-                      "onevideoplayer", "bufferforplayback", "bufferedposition",
-                      "bufferedduration", "loadcontrol", "mediacodeclist",
-                      "trackgroup", "trackselection", "videoquality",
-                  })
-                  candidates.append((score, p, hits, data))
-          candidates.sort(key=lambda x: (-x[0], str(x[1])))
-          (out / "candidate-index.txt").write_text(
-              "\n".join(f"{score}\t{p}\t{','.join(hits)}" for score,p,hits,_ in candidates)
-          )
+              categories = [name for name, pattern in patterns.items() if pattern.search(data)]
+              if categories:
+                  score = sum(len(pattern.findall(data)) for name, pattern in patterns.items() if name in categories)
+                  rows.append((score, path, categories))
+          rows.sort(key=lambda row: (-row[0], str(row[1])))
+          index_lines = ["score\tareas\tclass\tbytes"]
+          for score, path, categories in rows:
+              index_lines.append(str(score) + "\t" + ",".join(categories) + "\t" + str(path) + "\t" + str(path.stat().st_size))
+          Path("player-analysis/candidate-index.tsv").write_text("\n".join(index_lines))
+          copied = 0
           total = 0
-          limit = 160
-          max_bytes = 24 * 1024 * 1024
-          for score, p, hits, data in candidates:
-              if limit <= 0 or total >= max_bytes:
-                  break
-              rel = p.relative_to(root)
-              dest = out / "sources" / rel
-              dest.parent.mkdir(parents=True, exist_ok=True)
-              payload = data[:350_000]
-              size = len(payload.encode("utf-8", errors="ignore"))
-              if total + size > max_bytes:
+          for score, path, categories in rows:
+              size = path.stat().st_size
+              if copied >= 350 or total + size > 32 * 1024 * 1024:
                   continue
-              dest.write_text(payload)
+              target = out / path.relative_to(root)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(path, target)
+              copied += 1
               total += size
-              limit -= 1
-          (out / "analysis-summary.txt").write_text(
-              f"Candidate Java classes: {len(candidates)}\n"
-              f"Copied source files: {160-limit}\n"
-              f"Copied bytes: {total}\n"
-          )
-          print((out / "analysis-summary.txt").read_text())
+          dex_list = Path("player-analysis/dex-list.txt").read_text().splitlines()
+          status_path = Path("player-analysis/disassembly-status.txt")
+          status = status_path.read_text() if status_path.exists() else "missing"
+          summary_lines = [
+              "DEX files: " + str(len(dex_list)),
+              "Disassembly status:",
+              status,
+              "Candidate classes: " + str(len(rows)),
+              "Copied classes: " + str(copied),
+              "Copied bytes: " + str(total),
+              "Buffer candidates: " + str(sum(1 for row in rows if "buffer" in row[2])),
+              "Recommendation candidates: " + str(sum(1 for row in rows if "recommendations" in row[2])),
+              "Search candidates: " + str(sum(1 for row in rows if "search" in row[2])),
+          ]
+          summary = "\n".join(summary_lines) + "\n"
+          Path("player-analysis/analysis-summary.txt").write_text(summary)
+          print(summary)
+          if not any(root.rglob("*.smali")):
+              raise SystemExit("No Smali files were generated; diagnostic analysis is incomplete.")
           PY
 
-      - name: Upload player source analysis
+      - name: Upload player and recommendation analysis
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: VK-Video-2.0-player-source-analysis-${{ github.run_id }}
+          name: VK-Video-2.0-player-smali-analysis-\${{ github.run_id }}
           path: vk-video-patches/player-analysis
-          if-no-files-found: ignore
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Verify APK package, ABI, archive, signature and alignment
@@ -241,7 +244,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Ibrahim-VK-Video-Morphe-2.0-57448-ARM64
+          name: VK-Video-Morphe-2.0-57448-ARM64-baseline
           path: |
             vk-video-patches/vk-video-morphe-cloned.apk
             vk-video-patches/patched-apk.sha256

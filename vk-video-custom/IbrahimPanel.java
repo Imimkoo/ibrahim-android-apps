@@ -50,6 +50,7 @@ public final class IbrahimPanel {
         PLAYERS.put(container, player);
         final Context context = container.getContext();
         appContext = context.getApplicationContext();
+        scheduleDataSaverTrack(container, player, 0);
         View existing = BUTTONS.get(container);
         if (existing != null && existing.getParent() == container) return;
 
@@ -69,7 +70,6 @@ public final class IbrahimPanel {
         lp.setMargins(0, dp(context, 12), dp(context, 12), 0);
         ((FrameLayout) container).addView(button, lp);
         BUTTONS.put(container, button);
-        scheduleDataSaverTrack(container, player, 0);
 
         button.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {

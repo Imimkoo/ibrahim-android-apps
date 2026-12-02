@@ -136,7 +136,7 @@ jobs:
           unzip -Z1 VK_Video_merged.apk | grep -E "^classes([0-9]+)?\.dex$" | sort -V > "$ANALYSIS/dex-list.txt"
           test -s "$ANALYSIS/dex-list.txt"
           while IFS= read -r entry; do
-            dex_name="\${entry%.dex}"
+            dex_name="${entry%.dex}"
             dex_file="$RUNNER_TEMP/vk-dex/$entry"
             output_dir="$ANALYSIS/smali/$dex_name"
             unzip -p VK_Video_merged.apk "$entry" > "$dex_file"
@@ -208,7 +208,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: VK-Video-2.0-player-smali-analysis-\${{ github.run_id }}
+          name: VK-Video-2.0-player-smali-analysis-${{ github.run_id }}
           path: vk-video-patches/player-analysis
           if-no-files-found: warn
           retention-days: 14

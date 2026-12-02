@@ -232,6 +232,11 @@ public final class IbrahimPanel {
             result.setText("لا يوجد فيديو نشط حاليًا");
             return;
         }
+        String mime = mimeFor(codec);
+        if (mime != null && !decoderAvailable(mime)) {
+            result.setText("المشفّر " + codec + " غير مدعوم على الجهاز؛ لم أغيّر المسار");
+            return;
+        }
         postToPlayer(player, new Runnable() {
             @Override public void run() {
                 String message;
@@ -396,6 +401,13 @@ public final class IbrahimPanel {
                 } catch (Throwable ignored) {}
             }
         }
+    }
+
+    private static String mimeFor(String codec) {
+        if ("AV1".equals(codec)) return "video/av01";
+        if ("VP9".equals(codec)) return "video/x-vnd.on2.vp9";
+        if ("H264".equals(codec)) return "video/avc";
+        return null;
     }
 
     private static boolean decoderAvailable(String mime) {

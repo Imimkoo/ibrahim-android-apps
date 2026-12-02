@@ -141,11 +141,11 @@ jobs:
           test -s "$APK"
           unzip -tq "$APK"
 
-          DEX_LIST="$(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\\.dex$' | sort -V)"
+          DEX_LIST="$(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$' | sort -V)"
           test -n "$DEX_LIST"
           while IFS= read -r dex; do
             [[ -z "$dex" ]] && continue
-            dex_name="\${dex%.dex}"
+            dex_name="${dex%.dex}"
             unzip -p "$APK" "$dex" > "$TMP/$dex"
             java -Xmx4g -jar "$BAKSMALI" disassemble -o "$TMP/smali-$dex_name" "$TMP/$dex"
           done <<< "$DEX_LIST"
@@ -154,10 +154,10 @@ jobs:
           LOAD_FILE="$(find "$TMP" -path '*/bt7/a.smali' -print -quit)"
           test -n "$VIEW_FILE" || { echo "OneVideoPlayerView class not found in any APK DEX" >&2; exit 1; }
           test -n "$LOAD_FILE" || { echo "OneVideoLoadControl class not found in any APK DEX" >&2; exit 1; }
-          VIEW_ROOT="\${VIEW_FILE%/one/video/view/OneVideoPlayerView.smali}"
-          LOAD_ROOT="\${LOAD_FILE%/bt7/a.smali}"
-          VIEW_DEX="\${VIEW_ROOT##*/smali-}"
-          LOAD_DEX="\${LOAD_ROOT##*/smali-}"
+          VIEW_ROOT="${VIEW_FILE%/one/video/view/OneVideoPlayerView.smali}"
+          LOAD_ROOT="${LOAD_FILE%/bt7/a.smali}"
+          VIEW_DEX="${VIEW_ROOT##*/smali-}"
+          LOAD_DEX="${LOAD_ROOT##*/smali-}"
 
           python3 - "$VIEW_FILE" "$LOAD_FILE" <<'PY'
           from pathlib import Path

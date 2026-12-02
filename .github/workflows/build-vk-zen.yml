@@ -77,17 +77,23 @@ jobs:
           sed -i 's/file("vk.apk")/file("vk.xapk")/' patches/build.gradle.kts
           grep 'val inputApk' patches/build.gradle.kts
 
-      - name: Build and patch VK 8.205
+      - name: Prepare base APK and build VK 8.205
         working-directory: vk-zen
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
+          BASE_APK="original-xapk-inspection/com.vkontakte.android.apk"
+          test -s "$BASE_APK"
+          cp "$BASE_APK" vk.apk
+          echo "Prepared base APK:"
+          stat -c '%n %s bytes' vk.apk
+          sha256sum vk.apk
           chmod +x ./gradlew
+          set -o pipefail
           ./gradlew --no-daemon --stacktrace :patches:patchVk 2>&1 | tee build.log
-
       - name: Verify patched APK archive and signature
         working-directory: vk-zen
         shell: bash

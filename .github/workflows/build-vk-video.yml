@@ -182,22 +182,22 @@ jobs:
               body = body.replace(anchor, insertion, 1)
               return source[:start] + body + source[end:]
 
-          hook = "    iput-object p1, p0, Lone/video/view/OneVideoPlayerView;->e:Lone/video/player/OneVideoPlayer;\\n"
-          call = "    invoke-static {p0, p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attach(Landroid/view/View;Ljava/lang/Object;)V\\n"
+          hook = "    iput-object p1, p0, Lone/video/view/OneVideoPlayerView;->e:Lone/video/player/OneVideoPlayer;\n"
+          call = "    invoke-static {p0, p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attach(Landroid/view/View;Ljava/lang/Object;)V\n"
           view = patch_method(
               view,
               ".method public setPlayer(Lone/video/player/OneVideoPlayer;)V",
               hook, hook + call, "OneVideoPlayerView.setPlayer"
           )
 
-          target_anchor = "    :goto_68\\n    iget v0, v0, Landroidx/media3/exoplayer/q1$a;->e:F\\n"
+          target_anchor = "    :goto_68\n    iget v0, v0, Landroidx/media3/exoplayer/q1$a;->e:F\n"
           target_code = (
-              "    :goto_68\\n"
-              "    invoke-static {}, Lcom/ibrahim/vkvideo/IbrahimPanel;->getTargetBufferUs()J\\n"
-              "    move-result-wide v10\\n"
-              "    invoke-static {}, Lcom/ibrahim/vkvideo/IbrahimPanel;->getTargetBufferUs()J\\n"
-              "    move-result-wide v12\\n"
-              "    iget v0, v0, Landroidx/media3/exoplayer/q1$a;->e:F\\n"
+              "    :goto_68\n"
+              "    invoke-static {}, Lcom/ibrahim/vkvideo/IbrahimPanel;->getTargetBufferUs()J\n"
+              "    move-result-wide v10\n"
+              "    invoke-static {}, Lcom/ibrahim/vkvideo/IbrahimPanel;->getTargetBufferUs()J\n"
+              "    move-result-wide v12\n"
+              "    iget v0, v0, Landroidx/media3/exoplayer/q1$a;->e:F\n"
           )
           load = patch_method(
               load,
@@ -205,24 +205,24 @@ jobs:
               target_anchor, target_code, "OneVideoLoadControl.shouldContinueLoading"
           )
 
-          resume_anchor = "    :goto_35\\n    iget-wide v7, p1, Landroidx/media3/exoplayer/q1$a;->g:J\\n"
+          resume_anchor = "    :goto_35\n    iget-wide v7, p1, Landroidx/media3/exoplayer/q1$a;->g:J\n"
           resume_code = (
-              "    :goto_35\\n"
-              "    iget-boolean v0, p1, Landroidx/media3/exoplayer/q1$a;->f:Z\\n"
-              "    if-eqz v0, :ibrahim_resume_threshold\\n"
-              "    iget-wide v9, p1, Landroidx/media3/exoplayer/q1$a;->d:J\\n"
-              "    invoke-static {p0, v9, v10}, Lcom/ibrahim/vkvideo/IbrahimPanel;->shouldStartAfterBufferStable(Ljava/lang/Object;J)Z\\n"
-              "    move-result v0\\n"
-              "    if-nez v0, :ibrahim_resume_threshold\\n"
-              "    const/4 p1, 0x0\\n"
-              "    return p1\\n"
-              "    :ibrahim_resume_threshold\\n"
-              "    iget-boolean v0, p1, Landroidx/media3/exoplayer/q1$a;->f:Z\\n"
-              "    if-eqz v0, :ibrahim_resume_threshold_done\\n"
-              "    invoke-static {}, Lcom/ibrahim/vkvideo/IbrahimPanel;->getResumeBufferUs()J\\n"
-              "    move-result-wide v5\\n"
-              "    :ibrahim_resume_threshold_done\\n"
-              "    iget-wide v7, p1, Landroidx/media3/exoplayer/q1$a;->g:J\\n"
+              "    :goto_35\n"
+              "    iget-boolean v0, p1, Landroidx/media3/exoplayer/q1$a;->f:Z\n"
+              "    if-eqz v0, :ibrahim_resume_threshold\n"
+              "    iget-wide v9, p1, Landroidx/media3/exoplayer/q1$a;->d:J\n"
+              "    invoke-static {p0, v9, v10}, Lcom/ibrahim/vkvideo/IbrahimPanel;->shouldStartAfterBufferStable(Ljava/lang/Object;J)Z\n"
+              "    move-result v0\n"
+              "    if-nez v0, :ibrahim_resume_threshold\n"
+              "    const/4 p1, 0x0\n"
+              "    return p1\n"
+              "    :ibrahim_resume_threshold\n"
+              "    iget-boolean v0, p1, Landroidx/media3/exoplayer/q1$a;->f:Z\n"
+              "    if-eqz v0, :ibrahim_resume_threshold_done\n"
+              "    invoke-static {}, Lcom/ibrahim/vkvideo/IbrahimPanel;->getResumeBufferUs()J\n"
+              "    move-result-wide v5\n"
+              "    :ibrahim_resume_threshold_done\n"
+              "    iget-wide v7, p1, Landroidx/media3/exoplayer/q1$a;->g:J\n"
           )
           load = patch_method(
               load,

@@ -205,8 +205,8 @@ public final class IbrahimPanel {
         similarSearch.setAllCaps(false);
         root.addView(similarSearch);
         similarSearch.setOnClickListener(v -> {
-            String title = extractVideoTitle(player);
-            String query = title.isEmpty() ? searchQuery.getText().toString() : title;
+            String videoTitle = extractVideoTitle(player);
+            String query = videoTitle.isEmpty() ? searchQuery.getText().toString() : videoTitle;
             if (query.trim().isEmpty()) {
                 Toast.makeText(context, "اكتب موضوعًا أو عنوان الفيديو أولًا", Toast.LENGTH_SHORT).show();
             } else {

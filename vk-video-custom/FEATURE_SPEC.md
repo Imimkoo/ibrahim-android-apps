@@ -70,3 +70,4 @@ Matching and ranking:
 Do not label any feature completed without: (1) exact source/fingerprint match, (2) patching assertion or build log proving injection, and (3) runtime test on the target app/player surface.
 The build must be arm64-valid, correctly signed, package/version verified, zip-aligned, and install/launch tested when a suitable ARM64 device/emulator is available.
 A diagnostic-only APK without the Ibrahim panel and recommendation placements is not a user deliverable and must not be described as the finished build.
+The player-analysis pipeline uses a verified Smali disassembly artifact to identify exact player, recommendation, and search fingerprints before custom injection.

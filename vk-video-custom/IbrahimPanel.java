@@ -13,6 +13,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -91,6 +92,16 @@ public final class IbrahimPanel {
 
     private static SharedPreferences prefs(Context c) {
         return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /**
+     * Prevents automatic video previews in search and recommendation surfaces.
+     * Full-screen videos opened intentionally are handled by the regular player.
+     * Default is enabled so a fresh install starts in data-saving mode.
+     */
+    public static boolean shouldBlockAutoPlay() {
+        Context c = appContext;
+        return c == null || prefs(c).getBoolean("data_saver_search_recommendations", true);
     }
 
     public static long getTargetBufferUs() {
@@ -183,6 +194,29 @@ public final class IbrahimPanel {
                 }
             }
         });
+
+        addDivider(context, root);
+        root.addView(text(context, "توفير الإنترنت في البحث والتوصيات", 16, true));
+        CheckBox dataSaver = new CheckBox(context);
+        dataSaver.setText("إيقاف معاينات الفيديو التلقائية أثناء التصفح");
+        dataSaver.setTextColor(Color.WHITE);
+        dataSaver.setChecked(p.getBoolean("data_saver_search_recommendations", true));
+        dataSaver.setOnCheckedChangeListener((button, checked) -> {
+            prefs(context).edit()
+                    .putBoolean("data_saver_search_recommendations", checked)
+                    .apply();
+            String message = checked
+                    ? "تم تفعيل توفير البيانات: المعاينات لن تعمل تلقائيًا"
+                    : "تم السماح بتشغيل المعاينات تلقائيًا";
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
+        });
+        root.addView(dataSaver);
+        root.addView(text(context,
+                "نتائج البحث والتوصيات تظل ظاهرة. التشغيل الكامل يظل متاحًا عند فتح الفيديو بنفسك.",
+                12, false));
+        root.addView(text(context,
+                "جودة بدء التشغيل الافتراضية في هذه النسخة: 480p، ويمكنك تغييرها يدويًا من مشغل الفيديو.",
+                12, false));
 
         addDivider(context, root);
         root.addView(text(context, "الترميزات المتاحة لهذا الفيديو", 16, true));

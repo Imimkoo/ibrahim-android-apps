@@ -1,0 +1,177 @@
+name: Build Ibrahim VK Video APK
+
+on:
+  push:
+    branches:
+      - vk-video-red-2.0-work
+    paths:
+      - ".github/workflows/build-vk-video.yml"
+      - "vk-video-custom/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build-vk-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Ibrahim workspace
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Get VK Video Morphe patch project
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone https://github.com/PerfLite/morphe-patches-vk-video.git vk-video-patches
+          cd vk-video-patches
+          git checkout d9efa481e14d9cf687c2febcb7cd94663a424306
+
+      - name: Add experimental VK Video 2.0 target and XAPK support
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("vk-video-patches/patches/src/main/kotlin/app/morphe/patches/vkvideo/shared/Constants.kt")
+          s = p.read_text()
+          old = '''            AppTarget(
+                version = "1.168",
+                minSdk = 26,
+                isExperimental = false
+            )'''
+          new = '''            AppTarget(
+                version = "1.168",
+                minSdk = 26,
+                isExperimental = false
+            ),
+            AppTarget(
+                version = "2.0",
+                minSdk = 28,
+                isExperimental = true
+            )'''
+          if old not in s:
+              raise SystemExit("Could not locate upstream VK Video compatibility declaration; refusing blind edit")
+          p.write_text(s.replace(old, new, 1))
+
+          p = Path("vk-video-patches/patches/build.gradle.kts")
+          s = p.read_text()
+          old = 'f.name.endsWith(".apks", ignoreCase = true) || ('
+          new = 'f.name.endsWith(".apks", ignoreCase = true) || f.name.endsWith(".xapk", ignoreCase = true) || ('
+          if old not in s:
+              raise SystemExit("Could not locate APK/APKS input selection; refusing blind edit")
+          p.write_text(s.replace(old, new, 1))
+          PY
+          grep -n 'version = "2.0"' vk-video-patches/patches/src/main/kotlin/app/morphe/patches/vkvideo/shared/Constants.kt
+          grep -n 'endsWith(".xapk"' vk-video-patches/patches/build.gradle.kts
+
+      - name: Download official VK Video 2.0 bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL='https://d.apkpure.net/b/XAPK/com.vk.vkvideo?version=latest'
+          curl --fail --location --retry 4 --retry-delay 3 --connect-timeout 30 \
+            --user-agent 'Mozilla/5.0 (Linux; Android 14; CPH2457) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' \
+            --output vk-video-patches/vk-video.xapk "$URL"
+          test "$(stat -c%s vk-video-patches/vk-video.xapk)" -gt 80000000
+          unzip -tq vk-video-patches/vk-video.xapk
+          mkdir -p vk-video-patches/original-xapk
+          unzip -q vk-video-patches/vk-video.xapk -d vk-video-patches/original-xapk
+          echo "Bundle contents:"
+          find vk-video-patches/original-xapk -maxdepth 2 -type f -printf '%P %s bytes\n' | sort
+          BASE_APK="$(find vk-video-patches/original-xapk -maxdepth 2 -type f -name '*.apk' | grep -vE 'config|split_' | head -n 1)"
+          test -n "$BASE_APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$BASE_APK" | head -n 2 | tee vk-video-patches/original-package.txt
+          grep -q "package: name='com.vk.vkvideo' versionCode='57448' versionName='2.0'" vk-video-patches/original-package.txt
+          echo "Base APK: $BASE_APK"
+          unzip -l "$BASE_APK" | grep -E 'lib/arm64-v8a/.*\.so' | head -n 10 || true
+          sha256sum vk-video-patches/vk-video.xapk | tee vk-video-patches/original-xapk.sha256
+
+      - name: Build Morphe patches and patch VK Video
+        working-directory: vk-video-patches
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :patches:patchVkVideo 2>&1 | tee build-vk-video.log
+
+      - name: Verify APK package, ABI, archive, signature and alignment
+        working-directory: vk-video-patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="vk-video-morphe-cloned.apk"
+          test -s "$APK"
+          unzip -tq "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | head -n 2 | tee patched-package.txt
+          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57448' versionName='2.0'" patched-package.txt
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/[^ ]+\.so' > arm64-native-libs.txt
+          test -s arm64-native-libs.txt
+          grep -q 'lib/arm64-v8a/libvkcore.so' arm64-native-libs.txt
+          grep -q 'lib/arm64-v8a/libvkmedia.so' arm64-native-libs.txt
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | tee signature-check.txt
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -v 4 "$APK"
+          sha256sum "$APK" | tee patched-apk.sha256
+          {
+            echo "Package: com.vk.vkvideo.morphe"
+            echo "Version: 2.0 (57448)"
+            echo "Required ABI: arm64-v8a"
+            echo "Arm64 native library count: $(wc -l < arm64-native-libs.txt)"
+            echo "Archive: valid"
+            echo "Signature: valid"
+            echo "Zip alignment: valid"
+          } | tee APK-VALIDATION.txt
+
+      - name: Upload patched APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ibrahim-VK-Video-Morphe-2.0-57448-ARM64
+          path: |
+            vk-video-patches/vk-video-morphe-cloned.apk
+            vk-video-patches/patched-apk.sha256
+            vk-video-patches/APK-VALIDATION.txt
+            vk-video-patches/arm64-native-libs.txt
+            vk-video-patches/patched-package.txt
+            vk-video-patches/signature-check.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VK-Video-2.0-build-diagnostics-${{ github.run_id }}
+          path: |
+            vk-video-patches/build-vk-video.log
+            vk-video-patches/original-package.txt
+            vk-video-patches/original-xapk.sha256
+            vk-video-patches/APK-VALIDATION.txt
+            vk-video-patches/arm64-native-libs.txt
+          if-no-files-found: ignore
+          retention-days: 14

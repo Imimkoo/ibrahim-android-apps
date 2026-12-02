@@ -252,7 +252,7 @@ public final class IbrahimPanel {
                     } else {
                         Method select = null;
                         for (Method m : player.getClass().getMethods()) {
-                            if ("O".equals(m.getName()) && m.getParameterTypes().length == 1) {
+                            if ("I0".equals(m.getName()) && m.getParameterTypes().length == 1) {
                                 select = m; break;
                             }
                         }
@@ -295,7 +295,7 @@ public final class IbrahimPanel {
                     long bufferedPosition = numberResult(callNoArgs(player, "m"));
                     long bufferedDuration = numberResult(callNoArgs(player, "d"));
                     long ahead = Math.max(0L, bufferedPosition - position);
-                    Object current = callNoArgs(player, "y");
+                    Object current = callNoArgs(player, "E");
                     String currentCodec = codecOf(current);
                     Object available = callNoArgs(player, "h0");
                     List<?> list = available instanceof List ? (List<?>) available : new ArrayList<Object>();

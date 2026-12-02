@@ -133,7 +133,7 @@ jobs:
             "https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar"
           echo "37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  $BAKSMALI" | sha256sum --check -
           echo "baksmali=3.0.10" > "$ANALYSIS/tool-version.txt"
-          printf "%s\\n" classes3.dex classes8.dex classes11.dex classes12.dex > "$ANALYSIS/dex-list.txt"
+          printf "%s\\n" classes3.dex classes4.dex classes6.dex classes7.dex > "$ANALYSIS/dex-list.txt"
           while IFS= read -r entry; do unzip -Z1 VK_Video_merged.apk | grep -Fxq "$entry" || { echo "Required analysis DEX missing: $entry"; exit 1; }; done < "$ANALYSIS/dex-list.txt"
           while IFS= read -r entry; do
             dex_name="${entry%.dex}"

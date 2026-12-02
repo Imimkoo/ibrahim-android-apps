@@ -3,6 +3,8 @@ package com.ibrahim.vkvideo;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -39,8 +41,6 @@ public final class IbrahimPanel {
             Collections.synchronizedMap(new WeakHashMap<View, View>());
     private static final Map<Object, Long> STABLE_SINCE =
             Collections.synchronizedMap(new WeakHashMap<Object, Long>());
-    private static final Map<Object, Boolean> DATA_SAVER_APPLIED =
-            Collections.synchronizedMap(new WeakHashMap<Object, Boolean>());
     private static volatile Context appContext;
 
     private IbrahimPanel() {}
@@ -48,10 +48,8 @@ public final class IbrahimPanel {
     public static void attach(final View container, final Object player) {
         if (!(container instanceof FrameLayout)) return;
         PLAYERS.put(container, player);
-        DATA_SAVER_APPLIED.remove(player);
         final Context context = container.getContext();
         appContext = context.getApplicationContext();
-        scheduleDataSaverTrack(container, player, 0);
         View existing = BUTTONS.get(container);
         if (existing != null && existing.getParent() == container) return;
 
@@ -92,35 +90,6 @@ public final class IbrahimPanel {
     public static int getStabilityMs(Context context) {
         return Math.max(0, Math.min(10000,
                 prefs(context).getInt("stability_ms", 0)));
-    }
-
-    /** Runtime switch consumed by Morphe's OneVideoPlayer quality hook. */
-    public static boolean isDataSaverEnabled() {
-        Context c = appContext;
-        return c == null || prefs(c).getBoolean("data_saver_search_recommendations", true);
-    }
-
-    /**
-     * Returns an existing video resolution at or below 480p for automatic playback.
-     * Manual quality selections are never replaced, and an unknown track list is left alone.
-     */
-    public static int getPreferredQualityForPlayer(Object player, int originalQuality) {
-        if (player == null || originalQuality > 0 || !isDataSaverEnabled()) return originalQuality;
-        try {
-            Object value = callNoArgs(player, "h0");
-            if (!(value instanceof List)) return originalQuality;
-            int best = -1;
-            int fallback = Integer.MAX_VALUE;
-            for (Object track : (List<?>) value) {
-                int height = heightOf(track);
-                if (height <= 0) continue;
-                if (height < fallback) fallback = height;
-                if (height <= 480 && height > best) best = height;
-            }
-            if (best > 0) return best;
-            if (fallback != Integer.MAX_VALUE) return fallback;
-        } catch (Throwable ignored) {}
-        return originalQuality;
     }
 
     private static SharedPreferences prefs(Context c) {
@@ -219,30 +188,33 @@ public final class IbrahimPanel {
         });
 
         addDivider(context, root);
-        root.addView(text(context, "توفير الإنترنت في البحث والتوصيات", 16, true));
-        CheckBox dataSaver = new CheckBox(context);
-        dataSaver.setText("اختيار 480p أو أقل تلقائيًا لتوفير البيانات");
-        dataSaver.setTextColor(Color.WHITE);
-        dataSaver.setChecked(p.getBoolean("data_saver_search_recommendations", true));
-        dataSaver.setOnCheckedChangeListener((button, checked) -> {
-            prefs(context).edit()
-                    .putBoolean("data_saver_search_recommendations", checked)
-                    .apply();
-            String message = checked
-                    ? "تم تفعيل وضع توفير البيانات"
-                    : "تم إيقاف وضع توفير البيانات";
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
-            if (checked) {
-                DATA_SAVER_APPLIED.remove(player);
-                applyDataSaverTrack(container, player, status);
+        root.addView(text(context, "البحث والفيديوهات المشابهة", 16, true));
+        final EditText searchQuery = new EditText(context);
+        searchQuery.setSingleLine(true);
+        searchQuery.setTextSize(14);
+        searchQuery.setHint("اكتب كلمة البحث أو موضوع الفيديو");
+        root.addView(searchQuery);
+        Button publicSearch = new Button(context);
+        publicSearch.setText("بحث في الفيديوهات العامة");
+        publicSearch.setAllCaps(false);
+        root.addView(publicSearch);
+        publicSearch.setOnClickListener(v -> openPublicSearch(context,
+                searchQuery.getText().toString(), false));
+        Button similarSearch = new Button(context);
+        similarSearch.setText("العثور على فيديوهات مشابهة");
+        similarSearch.setAllCaps(false);
+        root.addView(similarSearch);
+        similarSearch.setOnClickListener(v -> {
+            String title = extractVideoTitle(player);
+            String query = title.isEmpty() ? searchQuery.getText().toString() : title;
+            if (query.trim().isEmpty()) {
+                Toast.makeText(context, "اكتب موضوعًا أو عنوان الفيديو أولًا", Toast.LENGTH_SHORT).show();
+            } else {
+                openPublicSearch(context, query, true);
             }
         });
-        root.addView(dataSaver);
         root.addView(text(context,
-                "عند توفر مسارات الجودة، يختار التطبيق 480p أو أقل تلقائيًا للمشغل الحالي. لا يتم فرض مسار غير موجود.",
-                12, false));
-        root.addView(text(context,
-                "هذا يخفض بيانات الفيديوهات التي تستخدم نفس مشغل الفيديو، وقد لا يشمل معاينات تستخدم مشغلًا منفصلًا.",
+                "البحث الخارجي يعرض روابط عامة مفهرسة فقط؛ تشغيل أي فيديو يظل خاضعًا لإتاحة VK وحسابك وقيود العمر والمنطقة.",
                 12, false));
 
         addDivider(context, root);
@@ -403,13 +375,6 @@ public final class IbrahimPanel {
         });
     }
 
-    private static int codecPriority(String codec) {
-        if ("AV1".equals(codec)) return 3;
-        if ("VP9".equals(codec)) return 2;
-        if ("H264".equals(codec)) return 1;
-        return 0;
-    }
-
     private static Method findTrackSelector(Object player, Object track) {
         if (player == null || track == null) return null;
         for (Method m : player.getClass().getMethods()) {
@@ -440,94 +405,68 @@ public final class IbrahimPanel {
         }
     }
 
-    private static void scheduleDataSaverTrack(final View container,
-                                               final Object player,
-                                               final int attempt) {
-        if (player == null || attempt > 2) return;
-        long delay = attempt == 0 ? 350L : (attempt == 1 ? 900L : 1800L);
-        container.postDelayed(new Runnable() {
-            @Override public void run() {
-                if (!prefs(container.getContext())
-                        .getBoolean("data_saver_search_recommendations", true)) return;
-                applyDataSaverTrack(container, player, null);
-                if (!Boolean.TRUE.equals(DATA_SAVER_APPLIED.get(player)) && attempt < 2) {
-                    scheduleDataSaverTrack(container, player, attempt + 1);
-                }
-            }
-        }, delay);
+    private static void openPublicSearch(Context context, String rawQuery, boolean similar) {
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        if (query.isEmpty()) {
+            Toast.makeText(context, "اكتب كلمة للبحث أولًا", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String scoped = "site:vk.com/video " + query + (similar ? " فيديو مشابه" : "");
+        String url = "https://www.google.com/search?q=" + Uri.encode(scoped);
+        try {
+            context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Throwable error) {
+            Toast.makeText(context, "تعذر فتح البحث الخارجي", Toast.LENGTH_SHORT).show();
+        }
     }
 
-    private static void applyDataSaverTrack(final View container,
-                                            final Object player,
-                                            final TextView result) {
-        if (player == null) return;
-        postToPlayer(player, new Runnable() {
-            @Override public void run() {
-                String message;
-                try {
-                    if (Boolean.TRUE.equals(DATA_SAVER_APPLIED.get(player))) {
-                        message = "وضع توفير البيانات مطبق بالفعل";
-                    } else {
-                        Object value = callNoArgs(player, "h0");
-                        List<?> list = value instanceof List ? (List<?>) value : new ArrayList<Object>();
-                        Object best = null;
-                        int bestHeight = -1;
-                        int bestCodecRank = -1;
-                        int fallbackHeight = Integer.MAX_VALUE;
-                        int fallbackCodecRank = -1;
-                        Object fallback = null;
-                        for (Object track : list) {
-                            int height = heightOf(track);
-                            if (height <= 0) continue;
-                            String codec = codecOf(track);
-                            String mime = mimeFor(codec);
-                            if (mime != null && !decoderAvailable(mime)) continue;
-                            int codecRank = codecPriority(codec);
-                            if (height < fallbackHeight ||
-                                    (height == fallbackHeight && codecRank > fallbackCodecRank)) {
-                                fallbackHeight = height;
-                                fallbackCodecRank = codecRank;
-                                fallback = track;
-                            }
-                            if (height <= 480 && (height > bestHeight ||
-                                    (height == bestHeight && codecRank > bestCodecRank))) {
-                                bestHeight = height;
-                                bestCodecRank = codecRank;
-                                best = track;
-                            }
-                        }
-                        if (best == null) {
-                            best = fallback;
-                            bestHeight = best == null ? -1 : fallbackHeight;
-                        }
-                        if (best == null || bestHeight <= 0) {
-                            message = "لم أجد مسار جودة يمكن قياس ارتفاعه؛ لم أغير الفيديو";
-                        } else {
-                            Method selector = findTrackSelector(player, best);
-                            if (selector == null) {
-                                message = "واجهة اختيار الجودة غير متاحة؛ لم أغير الفيديو";
-                            } else {
-                                Object accepted = selector.invoke(player, best);
-                                if (Boolean.TRUE.equals(accepted)) {
-                                    DATA_SAVER_APPLIED.put(player, Boolean.TRUE);
-                                    message = "تم اختيار جودة " + bestHeight + "p لتوفير البيانات";
-                                } else {
-                                    message = "المشغل لم يقبل طلب جودة " + bestHeight + "p";
-                                }
-                            }
-                        }
-                    }
-                } catch (Throwable error) {
-                    message = "تعذر تطبيق توفير البيانات: " + error.getClass().getSimpleName();
+    private static String extractVideoTitle(Object player) {
+        if (player == null) return "";
+        String[] accessors = {"getCurrentMediaItem", "getMediaMetadata", "getCurrentItem"};
+        for (String accessor : accessors) {
+            try {
+                Object value = callNoArgs(player, accessor);
+                String title = metadataTitle(value, 3);
+                if (!title.isEmpty()) return title;
+            } catch (Throwable ignored) {}
+        }
+        return "";
+    }
+
+    private static String metadataTitle(Object value, int depth) {
+        if (value == null || depth < 0) return "";
+        String[] fields = {"mediaMetadata", "title", "displayTitle", "description"};
+        for (String name : fields) {
+            try {
+                Field field = findField(value.getClass(), name);
+                if (field == null) continue;
+                field.setAccessible(true);
+                Object nested = field.get(value);
+                if (nested instanceof CharSequence) {
+                    String title = nested.toString().trim();
+                    if (title.length() >= 3 && title.length() <= 240) return title;
                 }
-                final String output = message;
-                container.post(new Runnable() {
-                    @Override public void run() {
-                        if (result != null) result.setText(output);
-                    }
-                });
-            }
-        });
+                if (nested != null && nested != value) {
+                    String title = metadataTitle(nested, depth - 1);
+                    if (!title.isEmpty()) return title;
+                }
+            } catch (Throwable ignored) {}
+        }
+        String[] methods = {"getMediaMetadata", "getTitle", "getDisplayTitle"};
+        for (String name : methods) {
+            try {
+                Object nested = callNoArgs(value, name);
+                if (nested instanceof CharSequence) {
+                    String title = nested.toString().trim();
+                    if (title.length() >= 3 && title.length() <= 240) return title;
+                }
+                if (nested != null && nested != value) {
+                    String title = metadataTitle(nested, depth - 1);
+                    if (!title.isEmpty()) return title;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return "";
     }
 
     private static String codecOf(Object track) {

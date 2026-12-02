@@ -94,6 +94,35 @@ public final class IbrahimPanel {
                 prefs(context).getInt("stability_ms", 0)));
     }
 
+    /** Runtime switch consumed by Morphe's OneVideoPlayer quality hook. */
+    public static boolean isDataSaverEnabled() {
+        Context c = appContext;
+        return c == null || prefs(c).getBoolean("data_saver_search_recommendations", true);
+    }
+
+    /**
+     * Returns an existing video resolution at or below 480p for automatic playback.
+     * Manual quality selections are never replaced, and an unknown track list is left alone.
+     */
+    public static int getPreferredQualityForPlayer(Object player, int originalQuality) {
+        if (player == null || originalQuality > 0 || !isDataSaverEnabled()) return originalQuality;
+        try {
+            Object value = callNoArgs(player, "h0");
+            if (!(value instanceof List)) return originalQuality;
+            int best = -1;
+            int fallback = Integer.MAX_VALUE;
+            for (Object track : (List<?>) value) {
+                int height = heightOf(track);
+                if (height <= 0) continue;
+                if (height < fallback) fallback = height;
+                if (height <= 480 && height > best) best = height;
+            }
+            if (best > 0) return best;
+            if (fallback != Integer.MAX_VALUE) return fallback;
+        } catch (Throwable ignored) {}
+        return originalQuality;
+    }
+
     private static SharedPreferences prefs(Context c) {
         return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }

@@ -130,7 +130,7 @@ jobs:
           mkdir -p "$ANALYSIS/smali" "$ANALYSIS/selected" "$RUNNER_TEMP/vk-dex"
           BAKSMALI="$RUNNER_TEMP/baksmali-3.0.10-fat-release.jar"
           curl --fail --location --retry 3 --connect-timeout 30 --output "$BAKSMALI" \
-            "https://github.com/baksmali/smali/releases/download/v3.0.10/baksmali-3.0.10-fat-release.jar"
+            "https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar"
           echo "37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  $BAKSMALI" | sha256sum --check -
           echo "baksmali=3.0.10" > "$ANALYSIS/tool-version.txt"
           unzip -Z1 VK_Video_merged.apk | grep -E "^classes([0-9]+)?\.dex$" | sort -V > "$ANALYSIS/dex-list.txt"

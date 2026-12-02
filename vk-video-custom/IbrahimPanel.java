@@ -412,7 +412,7 @@ public final class IbrahimPanel {
             return;
         }
         String scoped = "site:vk.com/video " + query + (similar ? " فيديو مشابه" : "");
-        String url = "https://www.google.com/search?q=" + Uri.encode(scoped);
+        String url = "https://www.google.com/search?q=" + Uri.encode(scoped) + "&safe=off";
         try {
             context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Throwable error) {

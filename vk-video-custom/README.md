@@ -1,0 +1,10 @@
+# VK Video customizations
+
+This directory holds version-specific APK patch scripts and injected source for the VK Video 2.0 ARM64 build.
+
+The build remains based on the upstream Morphe VK Video patch set. Any custom player changes must be applied against the inspected player implementation and validated after rebuilding:
+- package: com.vk.vkvideo.morphe
+- version: 2.0 (57448)
+- ABI: arm64-v8a
+
+Do not treat UI-only controls as a working buffer implementation.

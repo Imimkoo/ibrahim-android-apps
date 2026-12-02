@@ -265,12 +265,12 @@ public final class IbrahimPanel {
         searchButton.setOnClickListener(v -> showVkSearch(context,
                 searchQuery.getText().toString(), "بحث فيديوهات VK"));
         similarButton.setOnClickListener(v -> {
-            String title = extractVideoTitle(player);
-            if (title.trim().isEmpty()) title = searchQuery.getText().toString();
-            if (title.trim().isEmpty()) {
+            String videoTitle = extractVideoTitle(player);
+            if (videoTitle.trim().isEmpty()) videoTitle = searchQuery.getText().toString();
+            if (videoTitle.trim().isEmpty()) {
                 Toast.makeText(context, "لا يوجد عنوان للفيديو الحالي", Toast.LENGTH_SHORT).show();
             } else {
-                showVkSearch(context, title, "فيديوهات مشابهة");
+                showVkSearch(context, videoTitle, "فيديوهات مشابهة");
             }
         });
         downloadButton.setOnClickListener(v -> showDownloadLinks(container, player));

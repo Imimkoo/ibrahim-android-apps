@@ -168,11 +168,27 @@ jobs:
           view = view_path.read_text()
           load = load_path.read_text()
 
+          def patch_method(source, signature, anchor, insertion, label):
+              start = source.find(signature)
+              if start < 0:
+                  raise SystemExit(label + " method signature not found")
+              end = source.find(".end method", start)
+              if end < 0:
+                  raise SystemExit(label + " method end not found")
+              body = source[start:end]
+              count = body.count(anchor)
+              if count < 1:
+                  raise SystemExit(label + " patch anchor missing from target method")
+              body = body.replace(anchor, insertion, 1)
+              return source[:start] + body + source[end:]
+
           hook = "    iput-object p1, p0, Lone/video/view/OneVideoPlayerView;->e:Lone/video/player/OneVideoPlayer;\\n"
           call = "    invoke-static {p0, p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attach(Landroid/view/View;Ljava/lang/Object;)V\\n"
-          if view.count(hook) != 1:
-              raise SystemExit("OneVideoPlayerView.setPlayer hook not unique; aborting")
-          view = view.replace(hook, hook + call, 1)
+          view = patch_method(
+              view,
+              ".method public setPlayer(Lone/video/player/OneVideoPlayer;)V",
+              hook, hook + call, "OneVideoPlayerView.setPlayer"
+          )
 
           target_anchor = "    :goto_68\\n    iget v0, v0, Landroidx/media3/exoplayer/q1$a;->e:F\\n"
           target_code = (
@@ -183,9 +199,11 @@ jobs:
               "    move-result-wide v12\\n"
               "    iget v0, v0, Landroidx/media3/exoplayer/q1$a;->e:F\\n"
           )
-          if load.count(target_anchor) != 1:
-              raise SystemExit("OneVideoLoadControl target-buffer hook not unique; aborting")
-          load = load.replace(target_anchor, target_code, 1)
+          load = patch_method(
+              load,
+              ".method public final b(Landroidx/media3/exoplayer/q1$a;)Z",
+              target_anchor, target_code, "OneVideoLoadControl.shouldContinueLoading"
+          )
 
           resume_anchor = "    :goto_35\\n    iget-wide v7, p1, Landroidx/media3/exoplayer/q1$a;->g:J\\n"
           resume_code = (
@@ -206,9 +224,11 @@ jobs:
               "    :ibrahim_resume_threshold_done\\n"
               "    iget-wide v7, p1, Landroidx/media3/exoplayer/q1$a;->g:J\\n"
           )
-          if load.count(resume_anchor) != 1:
-              raise SystemExit("OneVideoLoadControl resume hook not unique; aborting")
-          load = load.replace(resume_anchor, resume_code, 1)
+          load = patch_method(
+              load,
+              ".method public final j(Landroidx/media3/exoplayer/q1$a;)Z",
+              resume_anchor, resume_code, "OneVideoLoadControl.shouldStartPlayback"
+          )
 
           view_path.write_text(view)
           load_path.write_text(load)

@@ -83,77 +83,9 @@ jobs:
               raise SystemExit("Could not enable XAPK input in Gradle task; refusing blind edit")
           p.write_text(s.replace(needle, addition, 1))
 
-          # Keep Morphe's quality preference in Auto mode; Ibrahim's switch applies a
-          # runtime 480p ceiling across OneVideoPlayer surfaces, including search/recommendations.
-          p = Path("vk-video-patches/patches/src/main/kotlin/app/morphe/patches/vkvideo/video/VideoQualityPatch.kt")
-          s = p.read_text()
-          if s.count('default = "1080"') != 1:
-              raise SystemExit("Unexpected VideoQualityPatch default; refusing blind edit")
-          p.write_text(s.replace('default = "1080"', 'default = "auto"', 1))
-
-          p = Path("vk-video-patches/extensions/vkvideo/src/main/java/app/morphe/extension/vkvideo/video/VideoQualityHelper.java")
-          s = p.read_text()
-          old = '''    public static int getPreferredQualityAuto(Object player, int originalQuality) {
-          return getPreferredQuality(player, originalQuality, "auto");
-      }'''
-          new = '''    public static int getPreferredQualityAuto(Object player, int originalQuality) {
-          try {
-              if (player != null) {
-                  ClassLoader loader = player.getClass().getClassLoader();
-                  Class<?> panel = Class.forName("com.ibrahim.vkvideo.IbrahimPanel", false, loader);
-                  Object enabled = panel.getMethod("isDataSaverEnabled").invoke(null);
-                  if (Boolean.TRUE.equals(enabled)) {
-                      return getPreferredQuality(player, originalQuality, "480");
-                  }
-              }
-          } catch (Throwable error) {
-              Log.d(TAG, "Ibrahim data-saver hook unavailable; keeping app default", error);
-          }
-          return originalQuality;
-      }'''
-          if s.count(old) != 1:
-              raise SystemExit("Could not locate VideoQualityHelper Auto method; refusing blind edit")
-          s = s.replace(old, new, 1)
-          old = 'String[] methodCandidates = { "i0", "e0", "z", "getTracks", "getAvailableTracks" };'
-          new = 'String[] methodCandidates = { "h0", "i0", "e0", "z", "getTracks", "getAvailableTracks" };'
-          if s.count(old) != 1:
-              raise SystemExit("Could not locate available-track method list; refusing blind edit")
-          s = s.replace(old, new, 1)
-          old = '''                if (format != null) {
-                      try {
-                          Method bMethod = format.getClass().getMethod("b");'''
-          new = '''                if (format != null) {
-                      // VK's track wrapper stores the Media3 VideoFormat in field c;
-                      // VideoFormat.f is its pixel height.
-                      try {
-                          Class<?> fc = format.getClass();
-                          while (fc != null && fc != Object.class) {
-                              try {
-                                  Field hf = fc.getDeclaredField("f");
-                                  hf.setAccessible(true);
-                                  Object hv = hf.get(format);
-                                  if (hv instanceof Number) {
-                                      int height = ((Number) hv).intValue();
-                                      if (height > 0) return height;
-                                  }
-                                  break;
-                              } catch (NoSuchFieldException ignored) {
-                                  fc = fc.getSuperclass();
-                              }
-                          }
-                      } catch (Throwable ignored) {}
-                      try {
-                          Method bMethod = format.getClass().getMethod("b");'''
-          if s.count(old) != 1:
-              raise SystemExit("Could not locate VideoFormat height extraction anchor; refusing blind edit")
-          s = s.replace(old, new, 1)
-          p.write_text(s)
-          print("Configured runtime data saver quality hook: Auto when disabled, best available <=480p when enabled.")
           PY
           grep -n 'version = "2.0"' vk-video-patches/patches/src/main/kotlin/app/morphe/patches/vkvideo/shared/Constants.kt
           grep -n 'endsWith(".xapk"' vk-video-patches/patches/build.gradle.kts
-          grep -n 'default = "auto"' vk-video-patches/patches/src/main/kotlin/app/morphe/patches/vkvideo/video/VideoQualityPatch.kt
-          grep -n 'isDataSaverEnabled' vk-video-patches/extensions/vkvideo/src/main/java/app/morphe/extension/vkvideo/video/VideoQualityHelper.java
 
       - name: Download official VK Video 2.0 bundle
         shell: bash

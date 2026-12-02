@@ -60,14 +60,11 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path("vk-video-patches/patches/src/main/kotlin/app/morphe/patches/vkvideo/shared/Constants.kt")
           s = p.read_text()
-          old = '''            AppTarget(
-                version = "1.168",
-                minSdk = 26,
-                isExperimental = false
-            )'''
-          new = '''            AppTarget(
+          pattern = r'AppTarget\\(\\s*version = "1\\.168",\\s*minSdk = 26,\\s*isExperimental = false\\s*\\)'
+          replacement = '''AppTarget(
                 version = "1.168",
                 minSdk = 26,
                 isExperimental = false
@@ -77,17 +74,19 @@ jobs:
                 minSdk = 28,
                 isExperimental = true
             )'''
-          if old not in s:
-              raise SystemExit("Could not locate upstream VK Video compatibility declaration; refusing blind edit")
-          p.write_text(s.replace(old, new, 1))
+          s, count = re.subn(pattern, replacement, s, count=1)
+          if count != 1:
+              raise SystemExit("Could not update VK Video target list; refusing blind edit")
+          p.write_text(s)
 
           p = Path("vk-video-patches/patches/build.gradle.kts")
           s = p.read_text()
-          old = 'f.name.endsWith(".apks", ignoreCase = true) || ('
-          new = 'f.name.endsWith(".apks", ignoreCase = true) || f.name.endsWith(".xapk", ignoreCase = true) || ('
-          if old not in s:
-              raise SystemExit("Could not locate APK/APKS input selection; refusing blind edit")
-          p.write_text(s.replace(old, new, 1))
+          pattern = r'f\\.name\\.endsWith\\("\\.apks", ignoreCase = true\\) \\|\\| \\('
+          replacement = 'f.name.endsWith(".apks", ignoreCase = true) || f.name.endsWith(".xapk", ignoreCase = true) || ('
+          s, count = re.subn(pattern, replacement, s, count=1)
+          if count != 1:
+              raise SystemExit("Could not enable XAPK input in Gradle task; refusing blind edit")
+          p.write_text(s)
           PY
           grep -n 'version = "2.0"' vk-video-patches/patches/src/main/kotlin/app/morphe/patches/vkvideo/shared/Constants.kt
           grep -n 'endsWith(".xapk"' vk-video-patches/patches/build.gradle.kts

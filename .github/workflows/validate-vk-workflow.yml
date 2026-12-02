@@ -1,0 +1,22 @@
+name: Validate VK Video workflow YAML
+
+on:
+  push:
+    branches:
+      - vk-video-red-2.0-work
+    paths:
+      - ".github/workflows/build-vk-video.yml"
+      - ".github/workflows/validate-vk-workflow.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse workflow YAML
+        shell: bash
+        run: |
+          ruby -e 'require "yaml"; value = YAML.load_file(".github/workflows/build-vk-video.yml"); abort("jobs missing") unless value.is_a?(Hash) && value.key?("jobs"); puts "Workflow YAML parses and includes jobs"'

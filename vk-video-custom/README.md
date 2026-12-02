@@ -8,3 +8,5 @@ The build remains based on the upstream Morphe VK Video patch set. Any custom pl
 - ABI: arm64-v8a
 
 Do not treat UI-only controls as a working buffer implementation.
+
+Build integration now resolves the player and load-control DEX dynamically and targets exact method bodies. The user-facing panel must be validated from the final signed APK, not inferred from source generation alone.

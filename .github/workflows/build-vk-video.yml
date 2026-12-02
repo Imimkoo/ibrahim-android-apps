@@ -64,8 +64,8 @@ jobs:
           p = Path("patches/src/main/kotlin/app/morphe/patches/vkvideo/VkVideoPatcherRunner.kt")
           s = p.read_text()
           for old in (
-              "import app.morphe.patches.vkvideo.video.videoQualityPatch\\n",
-              "            videoQualityPatch,\\n",
+              "import app.morphe.patches.vkvideo.video.videoQualityPatch\n",
+              "            videoQualityPatch,\n",
           ):
               if old not in s:
                   raise SystemExit("Expected forced-quality patch registration not found; refusing unsafe edit")

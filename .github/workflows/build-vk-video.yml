@@ -121,7 +121,6 @@ jobs:
 
       - name: Disassemble DEX into Smali for player and recommendation analysis
         if: success()
-        continue-on-error: true
         working-directory: vk-video-patches
         shell: bash
         run: |
@@ -147,6 +146,18 @@ jobs:
               echo "FAILED $entry" >> "$ANALYSIS/disassembly-status.txt"
             fi
           done < "$ANALYSIS/dex-list.txt"
+          if grep -q '^FAILED ' "$ANALYSIS/disassembly-status.txt"; then
+            echo "One or more required DEX files failed to disassemble:" >&2
+            cat "$ANALYSIS/disassembly-status.txt" >&2
+            exit 1
+          fi
+          while IFS= read -r entry; do
+            dex_dir="$ANALYSIS/smali/${entry%.dex}"
+            if ! find "$dex_dir" -type f -name '*.smali' -print -quit | grep -q .; then
+              echo "No Smali output found for required DEX: $entry" >&2
+              exit 1
+            fi
+          done < "$ANALYSIS/dex-list.txt"
           python3 - <<'PY'
           from pathlib import Path
           import re, shutil
@@ -156,6 +167,7 @@ jobs:
               "buffer": re.compile(r"bufferForPlayback|bufferedDuration|bufferedPosition|getBufferedPosition|getBufferedPercentage|LoadControl|DefaultLoadControl|OneVideoPlayer", re.I),
               "recommendations": re.compile(r"RelatedVideos|relatedVideos|VideoRecommendations|recommendation|video_catalog|similar.?video|suggested.?video", re.I),
               "search": re.compile(r"VideoSearch|SearchSuggest|search.?suggest|suggestion|related.?query|search.?recommend", re.I),
+              "codec": re.compile(r"MediaCodecList|MediaCodecInfo|MediaCodec|sampleMimeType|video/av01|av01|vp09|avc1|video/x-vnd.on2.vp9|TrackSelector|RendererCapabilities|decoder", re.I),
           }
           rows = []
           for path in root.rglob("*.smali"):
@@ -196,6 +208,7 @@ jobs:
               "Buffer candidates: " + str(sum(1 for row in rows if "buffer" in row[2])),
               "Recommendation candidates: " + str(sum(1 for row in rows if "recommendations" in row[2])),
               "Search candidates: " + str(sum(1 for row in rows if "search" in row[2])),
+              "Codec candidates: " + str(sum(1 for row in rows if "codec" in row[2])),
           ]
           summary = "\n".join(summary_lines) + "\n"
           Path("player-analysis/analysis-summary.txt").write_text(summary)

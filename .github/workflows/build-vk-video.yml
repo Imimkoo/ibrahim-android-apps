@@ -134,13 +134,19 @@ jobs:
           unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
           chmod +x "$RUNNER_TEMP/jadx"/bin/jadx
           test -s VK_Video_merged.apk
-          "$RUNNER_TEMP/jadx/bin/jadx" -J-Xmx5g --threads-count 4 --no-res --show-bad-code \
+          export JAVA_TOOL_OPTIONS="-Xmx5g"
+          "$RUNNER_TEMP/jadx/bin/jadx" --threads-count 4 --no-res --show-bad-code \
             --output-dir "$RUNNER_TEMP/vkvideo-decompiled" VK_Video_merged.apk
           python3 - <<'PY'
           from pathlib import Path
           import re, shutil
 
-          root = Path("/home/runner/work/_temp/vkvideo-decompiled/sources")
+          base = Path("/home/runner/work/_temp/vkvideo-decompiled")
+          root = base / "sources"
+          if not root.exists():
+              root = base
+          if not any(root.rglob("*.java")):
+              raise SystemExit(f"No decompiled Java source files under {root}")
           out = Path("player-analysis")
           out.mkdir(exist_ok=True)
           patterns = [

@@ -2,6 +2,8 @@ package com.ibrahim.vkvideo;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.content.SharedPreferences;
 import android.content.Intent;
 import android.net.Uri;
@@ -22,6 +24,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.webkit.WebViewClient;
+import android.webkit.WebView;
+import android.webkit.WebSettings;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -29,9 +34,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 public final class IbrahimPanel {
     private static final String PREFS = "ibrahim_vk_panel";
@@ -219,6 +227,54 @@ public final class IbrahimPanel {
             }
         });
 
+        TextView discoveryToggle = text(context, "البحث والتحميل ▾", 12, true);
+        discoveryToggle.setPadding(0, dp(context, 8), 0, dp(context, 4));
+        root.addView(discoveryToggle);
+        final LinearLayout discovery = new LinearLayout(context);
+        discovery.setOrientation(LinearLayout.VERTICAL);
+        discovery.setVisibility(View.GONE);
+        final EditText searchQuery = new EditText(context);
+        searchQuery.setSingleLine(true);
+        searchQuery.setTextSize(13f);
+        searchQuery.setHint("اكتب اسم الفيديو أو موضوع البحث");
+        discovery.addView(searchQuery);
+        LinearLayout discoveryButtons = new LinearLayout(context);
+        discoveryButtons.setOrientation(LinearLayout.HORIZONTAL);
+        Button searchButton = new Button(context);
+        searchButton.setText("بحث داخل VK");
+        searchButton.setAllCaps(false);
+        searchButton.setTextSize(11f);
+        discoveryButtons.addView(searchButton, new LinearLayout.LayoutParams(0, dp(context, 40), 1f));
+        Button similarButton = new Button(context);
+        similarButton.setText("مشابه للفيديو");
+        similarButton.setAllCaps(false);
+        similarButton.setTextSize(11f);
+        discoveryButtons.addView(similarButton, new LinearLayout.LayoutParams(0, dp(context, 40), 1f));
+        discovery.addView(discoveryButtons);
+        Button downloadButton = new Button(context);
+        downloadButton.setText("فحص روابط التحميل");
+        downloadButton.setAllCaps(false);
+        downloadButton.setTextSize(11f);
+        discovery.addView(downloadButton);
+        root.addView(discovery);
+        discoveryToggle.setOnClickListener(v -> {
+            boolean open = discovery.getVisibility() != View.VISIBLE;
+            discovery.setVisibility(open ? View.VISIBLE : View.GONE);
+            discoveryToggle.setText(open ? "البحث والتحميل ▴" : "البحث والتحميل ▾");
+        });
+        searchButton.setOnClickListener(v -> showVkSearch(context,
+                searchQuery.getText().toString(), "بحث فيديوهات VK"));
+        similarButton.setOnClickListener(v -> {
+            String title = extractVideoTitle(player);
+            if (title.trim().isEmpty()) title = searchQuery.getText().toString();
+            if (title.trim().isEmpty()) {
+                Toast.makeText(context, "لا يوجد عنوان للفيديو الحالي", Toast.LENGTH_SHORT).show();
+            } else {
+                showVkSearch(context, title, "فيديوهات مشابهة");
+            }
+        });
+        downloadButton.setOnClickListener(v -> showDownloadLinks(container, player));
+
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(false);
         scroll.addView(root);
@@ -262,6 +318,199 @@ public final class IbrahimPanel {
             ahead = seconds(Math.max(0L, buffered - position));
         } catch (Throwable ignored) {}
         button.setText("إبراهيم\nبفر أمامي: " + ahead + " ث");
+    }
+
+    private static void showVkSearch(Context context, String rawQuery, String title) {
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        if (query.isEmpty()) {
+            Toast.makeText(context, "اكتب كلمة للبحث أولًا", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final WebView web = new WebView(context);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setSupportZoom(true);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return false;
+            }
+        });
+        android.webkit.CookieManager.getInstance().setAcceptCookie(true);
+        web.loadUrl("https://vkvideo.ru/?q=" + Uri.encode(query));
+        AlertDialog dialog = new AlertDialog.Builder(context)
+                .setTitle(title)
+                .setView(web)
+                .setNegativeButton("إغلاق", null)
+                .create();
+        dialog.setOnDismissListener(d -> web.destroy());
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            int height = (int) (context.getResources().getDisplayMetrics().heightPixels * 0.84f);
+            dialog.getWindow().setLayout(
+                    LinearLayout.LayoutParams.MATCH_PARENT, height);
+        }
+    }
+
+    private static void showDownloadLinks(final View container, final Object player) {
+        if (player == null) {
+            Toast.makeText(container.getContext(), "لا يوجد فيديو نشط", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        postToPlayer(player, new Runnable() {
+            @Override public void run() {
+                final Map<String, String> links = new LinkedHashMap<String, String>();
+                String message = "";
+                try {
+                    Object playlist = callNoArgs(player, "U");
+                    Object video = findVideoFile(playlist, 7,
+                            new IdentityHashMap<Object, Boolean>(), new int[] {0});
+                    if (video == null) {
+                        message = "VK لم يمرر بيانات ملف الفيديو إلى المشغّل الحالي؛ لم أختلق روابط من مسارات الترميز.";
+                    } else {
+                        Object permission = callNoArgs(video, "Q3");
+                        String allowed = permission == null ? "" :
+                                permission.toString().toUpperCase(Locale.ROOT);
+                        if (!allowed.contains("FILE")) {
+                            message = "بيانات VK لا تسمح برابط ملف مباشر لهذا الفيديو.";
+                        } else {
+                            collectUrlStorage(video, "e", links);
+                            collectUrlStorage(video, "f", links);
+                            if (links.isEmpty()) {
+                                message = "الفيديو يسمح بالتنزيل، لكن روابط الملفات غير موجودة في بيانات التشغيل الحالية.";
+                            }
+                        }
+                    }
+                } catch (Throwable error) {
+                    message = "تعذر قراءة روابط التنزيل: " + error.getClass().getSimpleName();
+                }
+                final String result = message;
+                container.post(new Runnable() {
+                    @Override public void run() {
+                        if (links.isEmpty()) {
+                            new AlertDialog.Builder(container.getContext())
+                                    .setTitle("روابط التحميل")
+                                    .setMessage(result)
+                                    .setPositiveButton("حسنًا", null)
+                                    .show();
+                        } else {
+                            showDownloadLinksDialog(container.getContext(), links);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private static Object findVideoFile(Object value, int depth,
+                                        IdentityHashMap<Object, Boolean> seen, int[] visited) {
+        if (value == null || depth < 0 || visited[0]++ > 500 || seen.containsKey(value)) return null;
+        seen.put(value, Boolean.TRUE);
+        if ("com.vk.dto.common.VideoFileOld".equals(value.getClass().getName())) return value;
+        if (value instanceof Iterable) {
+            for (Object item : (Iterable<?>) value) {
+                Object found = findVideoFile(item, depth - 1, seen, visited);
+                if (found != null) return found;
+            }
+            return null;
+        }
+        if (value instanceof Map) {
+            for (Object item : ((Map<?, ?>) value).values()) {
+                Object found = findVideoFile(item, depth - 1, seen, visited);
+                if (found != null) return found;
+            }
+            return null;
+        }
+        Class<?> type = value.getClass();
+        String name = type.getName();
+        if (name.startsWith("java.") || name.startsWith("android.") ||
+                name.startsWith("kotlin.") || type.isPrimitive()) return null;
+        for (Field field : type.getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) ||
+                    field.getType().isPrimitive() || field.getType() == String.class) continue;
+            try {
+                field.setAccessible(true);
+                Object nested = field.get(value);
+                Object found = findVideoFile(nested, depth - 1, seen, visited);
+                if (found != null) return found;
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    private static void collectUrlStorage(Object video, String fieldName,
+                                          Map<String, String> output) {
+        try {
+            Field storageField = findField(video.getClass(), fieldName);
+            if (storageField == null) return;
+            storageField.setAccessible(true);
+            Object storage = storageField.get(video);
+            if (storage == null) return;
+            Field mapField = findField(storage.getClass(), "a");
+            if (mapField == null) return;
+            mapField.setAccessible(true);
+            Object value = mapField.get(storage);
+            if (!(value instanceof Map)) return;
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                String key = safeString(entry.getKey(), 80);
+                String raw = deepStrings(entry.getValue(), 3);
+                if (entry.getValue() instanceof CharSequence) raw += " " + entry.getValue();
+                Matcher matcher = Pattern.compile("https?://[^\\s\\\"<>]+").matcher(raw);
+                if (matcher.find()) {
+                    String url = matcher.group();
+                    if (!output.containsValue(url)) {
+                        String label = (key.isEmpty() ? "جودة متاحة" : key) +
+                                " · " + codecLabel(key + " " + url);
+                        output.put(label, url);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static String codecLabel(String value) {
+        String s = value == null ? "" : value.toLowerCase(Locale.ROOT);
+        if (s.contains("av01") || s.contains("av1")) return "AV1";
+        if (s.contains("vp09") || s.contains("vp9")) return "VP9";
+        if (s.contains("avc1") || s.contains("h264") || s.contains("avc")) return "H.264";
+        return "ترميز غير محدد";
+    }
+
+    private static void showDownloadLinksDialog(Context context, Map<String, String> links) {
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8));
+        for (Map.Entry<String, String> entry : links.entrySet()) {
+            TextView label = text(context, entry.getKey(), 12, true);
+            root.addView(label);
+            TextView url = text(context, entry.getValue(), 9, false);
+            url.setTextIsSelectable(true);
+            root.addView(url);
+            Button copy = new Button(context);
+            copy.setText("نسخ الرابط");
+            copy.setAllCaps(false);
+            copy.setTextSize(11f);
+            root.addView(copy, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 38)));
+            copy.setOnClickListener(v -> {
+                ClipboardManager clipboard = (ClipboardManager)
+                        context.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("VK Video URL", entry.getValue()));
+                    Toast.makeText(context, "تم نسخ الرابط", Toast.LENGTH_SHORT).show();
+                }
+            });
+            addDivider(context, root);
+        }
+        ScrollView scroll = new ScrollView(context);
+        scroll.addView(root);
+        new AlertDialog.Builder(context)
+                .setTitle("روابط الفيديو المتاحة")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null)
+                .show();
     }
 
     private static void addCodecButton(Context c, LinearLayout row, String label,

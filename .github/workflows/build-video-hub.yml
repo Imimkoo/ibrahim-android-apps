@@ -77,6 +77,22 @@ jobs:
           unzip -tq "$APK"
           sha256sum "$APK"
 
+      - name: Install and launch on Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK="video-hub/app/build/outputs/apk/debug/app-debug.apk"
+            adb wait-for-device
+            adb install -r "$APK"
+            adb shell pm path com.ibrahim.videohub.global
+            adb shell am start -W -n com.ibrahim.videohub.global/com.ibrahim.videohub.MainActivity
+            adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' | grep -F 'com.ibrahim.videohub.global'
+
       - name: Upload universal APK
         uses: actions/upload-artifact@v4
         with:

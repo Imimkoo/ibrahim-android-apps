@@ -22,6 +22,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.webkit.WebViewClient;
@@ -150,130 +151,74 @@ public final class IbrahimPanel {
         return true;
     }
 
-    private static void showPanel(final View container) {
+private static void showPanel(final View container) {
         final Context context = container.getContext();
         final Object player = PLAYERS.get(container);
         final LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 8));
+        root.setPadding(dp(context, 16), dp(context, 12), dp(context, 16), dp(context, 10));
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
         TextView title = text(context, "إبراهيم", 17, true);
         root.addView(title);
-
-        final TextView status = text(context, "البفر الأمامي: —", 12, false);
-        status.setPadding(0, dp(context, 3), 0, dp(context, 7));
-        root.addView(status);
+        TextView subtitle = text(context, "تحكم مباشر في البفر ومعلومات التشغيل", 10, false);
+        subtitle.setTextColor(0xFFB8C4D3);
+        root.addView(subtitle);
         addDivider(context, root);
 
-        TextView heading = text(context, "التحكم في البفر", 14, true);
-        root.addView(heading);
         SharedPreferences p = prefs(context);
-        final EditText target = number(context,
-                String.valueOf(p.getInt("target_ms", 3000) / 1000f));
-        final EditText resume = number(context,
-                String.valueOf(p.getInt("resume_ms", 2000) / 1000f));
+        final TextView targetValue = text(context, "", 12, true);
+        final TextView resumeValue = text(context, "", 12, true);
+        final SeekBar targetBar = new SeekBar(context);
+        final SeekBar resumeBar = new SeekBar(context);
+        targetBar.setMax(59);
+        resumeBar.setMax(59);
+        targetBar.setProgress(Math.max(0, Math.min(59, getTargetMs(context) / 500 - 1)));
+        resumeBar.setProgress(Math.max(0, Math.min(targetBar.getProgress(),
+                getResumeMs(context) / 500 - 1)));
 
-        LinearLayout fields = new LinearLayout(context);
-        fields.setOrientation(LinearLayout.HORIZONTAL);
-        fields.setGravity(Gravity.CENTER_VERTICAL);
-        addCompactField(context, fields, "البفر الأمامي (ث)", target);
-        addCompactField(context, fields, "بفر الاستئناف (ث)", resume);
-        root.addView(fields);
+        addBufferSlider(context, root, "البفر الأمامي", targetValue, targetBar);
+        addBufferSlider(context, root, "بفر الاستئناف", resumeValue, resumeBar);
 
-        final LinearLayout advanced = new LinearLayout(context);
-        advanced.setOrientation(LinearLayout.VERTICAL);
-        final EditText stability = number(context,
-                p.getInt("stability_ms", 0) == 0 ? "" :
-                        String.valueOf(p.getInt("stability_ms", 0) / 1000f));
-        addCompactField(context, advanced, "ثبات البفر (اختياري، ث)", stability);
-        advanced.setVisibility(View.GONE);
-        root.addView(advanced);
-
-        TextView more = text(context, "إعداد اختياري ▾", 11, false);
-        more.setPadding(0, dp(context, 7), 0, dp(context, 5));
-        root.addView(more);
-        more.setOnClickListener(v -> advanced.setVisibility(
-                advanced.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-
-        Button save = new Button(context);
-        save.setText("حفظ");
-        save.setAllCaps(false);
-        save.setTextSize(13f);
-        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 42));
-        saveLp.topMargin = dp(context, 5);
-        root.addView(save, saveLp);
-        save.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try {
-                    float t = Float.parseFloat(target.getText().toString().trim());
-                    float r = Float.parseFloat(resume.getText().toString().trim());
-                    String st = stability.getText().toString().trim();
-                    float stable = st.isEmpty() ? 0f : Float.parseFloat(st);
-                    int targetMs = Math.max(500, Math.min(30000, Math.round(t * 1000f)));
-                    int resumeMs = Math.max(250, Math.min(targetMs, Math.round(r * 1000f)));
-                    int stabilityMs = Math.max(0, Math.min(10000, Math.round(stable * 1000f)));
-                    prefs(context).edit()
-                            .putInt("target_ms", targetMs)
-                            .putInt("resume_ms", resumeMs)
-                            .putInt("stability_ms", stabilityMs)
-                            .apply();
-                    Toast.makeText(context, "تم حفظ إعدادات البفر", Toast.LENGTH_SHORT).show();
-                    updateButtonText((TextView) BUTTONS.get(container), player);
-                } catch (Exception ex) {
-                    Toast.makeText(context, "راجع الأرقام المدخلة", Toast.LENGTH_SHORT).show();
-                }
+        final Runnable updateLabels = new Runnable() {
+            @Override public void run() {
+                int targetMs = (targetBar.getProgress() + 1) * 500;
+                int resumeMs = (resumeBar.getProgress() + 1) * 500;
+                targetValue.setText(String.format(Locale.US, "%.1f ثانية", targetMs / 1000f));
+                resumeValue.setText(String.format(Locale.US, "%.1f ثانية", resumeMs / 1000f));
             }
+        };
+        updateLabels.run();
+
+        targetBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                resumeBar.setMax(progress);
+                if (resumeBar.getProgress() > progress) resumeBar.setProgress(progress);
+                int targetMs = (progress + 1) * 500;
+                prefs(context).edit().putInt("target_ms", targetMs).apply();
+                updateLabels.run();
+                updateButtonText((TextView) BUTTONS.get(container), player);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        resumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int resumeMs = (progress + 1) * 500;
+                prefs(context).edit().putInt("resume_ms", resumeMs).apply();
+                updateLabels.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
 
-        TextView discoveryToggle = text(context, "البحث والتحميل ▾", 12, true);
-        discoveryToggle.setPadding(0, dp(context, 8), 0, dp(context, 4));
-        root.addView(discoveryToggle);
-        final LinearLayout discovery = new LinearLayout(context);
-        discovery.setOrientation(LinearLayout.VERTICAL);
-        discovery.setVisibility(View.GONE);
-        final EditText searchQuery = new EditText(context);
-        searchQuery.setSingleLine(true);
-        searchQuery.setTextSize(13f);
-        searchQuery.setHint("اكتب اسم الفيديو أو موضوع البحث");
-        discovery.addView(searchQuery);
-        LinearLayout discoveryButtons = new LinearLayout(context);
-        discoveryButtons.setOrientation(LinearLayout.HORIZONTAL);
-        Button searchButton = new Button(context);
-        searchButton.setText("بحث داخل VK");
-        searchButton.setAllCaps(false);
-        searchButton.setTextSize(11f);
-        discoveryButtons.addView(searchButton, new LinearLayout.LayoutParams(0, dp(context, 40), 1f));
-        Button similarButton = new Button(context);
-        similarButton.setText("مشابه للفيديو");
-        similarButton.setAllCaps(false);
-        similarButton.setTextSize(11f);
-        discoveryButtons.addView(similarButton, new LinearLayout.LayoutParams(0, dp(context, 40), 1f));
-        discovery.addView(discoveryButtons);
-        Button downloadButton = new Button(context);
-        downloadButton.setText("فحص روابط التحميل");
-        downloadButton.setAllCaps(false);
-        downloadButton.setTextSize(11f);
-        discovery.addView(downloadButton);
-        root.addView(discovery);
-        discoveryToggle.setOnClickListener(v -> {
-            boolean open = discovery.getVisibility() != View.VISIBLE;
-            discovery.setVisibility(open ? View.VISIBLE : View.GONE);
-            discoveryToggle.setText(open ? "البحث والتحميل ▴" : "البحث والتحميل ▾");
-        });
-        searchButton.setOnClickListener(v -> showVkSearch(context,
-                searchQuery.getText().toString(), "بحث فيديوهات VK"));
-        similarButton.setOnClickListener(v -> {
-            String videoTitle = extractVideoTitle(player);
-            if (videoTitle.trim().isEmpty()) videoTitle = searchQuery.getText().toString();
-            if (videoTitle.trim().isEmpty()) {
-                Toast.makeText(context, "لا يوجد عنوان للفيديو الحالي", Toast.LENGTH_SHORT).show();
-            } else {
-                showVkSearch(context, videoTitle, "فيديوهات مشابهة");
-            }
-        });
-        downloadButton.setOnClickListener(v -> showDownloadLinks(container, player));
+        addDivider(context, root);
+        TextView infoHeading = text(context, "معلومات الفيديو الحالي", 13, true);
+        root.addView(infoHeading);
+        final TextView status = text(context, "جارٍ قراءة بيانات المشغّل…", 11, false);
+        status.setTextColor(0xFFE1E7EF);
+        status.setPadding(0, dp(context, 5), 0, dp(context, 3));
+        root.addView(status);
 
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(false);
@@ -283,15 +228,39 @@ public final class IbrahimPanel {
                 .setNegativeButton("إغلاق", null)
                 .create();
         dialog.show();
-        readSnapshot(container, player, status, null);
         if (dialog.getWindow() != null) {
             int width = Math.min(context.getResources().getDisplayMetrics().widthPixels - dp(context, 28),
                     dp(context, 360));
             dialog.getWindow().setLayout(width, LinearLayout.LayoutParams.WRAP_CONTENT);
         }
+
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final Runnable refresh = new Runnable() {
+            @Override public void run() {
+                if (!dialog.isShowing()) return;
+                readSnapshot(container, player, status, null);
+                handler.postDelayed(this, 1500L);
+            }
+        };
+        dialog.setOnDismissListener(d -> handler.removeCallbacks(refresh));
+        refresh.run();
     }
 
-    private static void addCompactField(Context context, LinearLayout row,
+    private static void addBufferSlider(Context context, LinearLayout root, String label,
+                                        TextView value, SeekBar slider) {
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView caption = text(context, label, 12, true);
+        header.addView(caption, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        header.addView(value);
+        root.addView(header);
+        root.addView(slider, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 38)));
+    }
+
+        private static void addCompactField(Context context, LinearLayout row,
                                         String label, EditText input) {
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -579,7 +548,7 @@ public final class IbrahimPanel {
         });
     }
 
-    private static void readSnapshot(final View container, final Object player,
+private static void readSnapshot(final View container, final Object player,
                                      final TextView status, final TextView tracksText) {
         if (player == null) {
             if (status != null) status.setText("لا يوجد مشغّل فيديو نشط");
@@ -588,64 +557,34 @@ public final class IbrahimPanel {
         postToPlayer(player, new Runnable() {
             @Override public void run() {
                 String snapshot;
-                String trackSummary;
                 try {
                     long position = numberResult(callNoArgs(player, "getCurrentPosition"));
                     long bufferedPosition = numberResult(callNoArgs(player, "m"));
-                    long bufferedDuration = numberResult(callNoArgs(player, "d"));
                     long ahead = Math.max(0L, bufferedPosition - position);
                     Object current = callNoArgs(player, "E");
                     String currentCodec = codecOf(current);
+                    int height = heightOf(current);
                     Object available = callNoArgs(player, "h0");
                     List<?> list = available instanceof List ? (List<?>) available : new ArrayList<Object>();
-                    int av1 = 0, vp9 = 0, h264 = 0, other = 0;
-                    StringBuilder names = new StringBuilder();
-                    for (Object t : list) {
-                        String c = codecOf(t);
-                        int h = heightOf(t);
-                        if ("AV1".equals(c)) av1++;
-                        else if ("VP9".equals(c)) vp9++;
-                        else if ("H264".equals(c)) h264++;
-                        else other++;
-                        if (names.length() > 0) names.append("\n");
-                        names.append(c);
-                        if (h > 0) names.append(" · ").append(h).append("p");
-                        names.append(" — ").append(safeString(t, 160));
-                    }
-                    snapshot = "ترميز المسار الحالي: " + currentCodec +
-                            "\nالمخزن أمام موضع التشغيل: " + seconds(ahead) + " ث" +
-                            "\nإجمالي البفر: " + seconds(bufferedDuration) + " ث" +
-                            "\nموضع التشغيل: " + seconds(position) + " ث" +
+                    snapshot = "البفر الأمامي: " + seconds(ahead) + " ثانية" +
+                            "\nالترميز الحالي: " + currentCodec +
+                            "\nالدقة الحالية: " + (height > 0 ? height + "p" : "غير متاحة") +
                             "\nالمسارات المتاحة: " + list.size() +
-                            " | AV1: " + av1 + " | VP9: " + vp9 +
-                            " | H.264: " + h264 + " | أخرى: " + other +
-                            "\nفك AV1 على الجهاز: " + decoderAvailable("video/av01") +
-                            " | VP9: " + decoderAvailable("video/x-vnd.on2.vp9") +
-                            " | H.264: " + decoderAvailable("video/avc");
-                    trackSummary = names.length() == 0 ? "لا توجد قائمة مسارات متاحة" :
-                            "قائمة المسارات:\n" + names;
+                            "\nاستهلاك البيانات: غير متاح بدقة من واجهة المشغّل";
                 } catch (Throwable e) {
-                    snapshot = "بيانات المشغّل غير متاحة الآن: " + e.getClass().getSimpleName();
-                    trackSummary = "تعذر قراءة قائمة الترميزات";
+                    snapshot = "بيانات التشغيل غير متاحة الآن: " + e.getClass().getSimpleName();
                 }
-                final String a = snapshot;
-                final String b = trackSummary;
+                final String result = snapshot;
                 container.post(new Runnable() {
                     @Override public void run() {
-                        if (status != null) status.setText(a);
-                        if (tracksText != null && (tracksText.getText().toString().startsWith("قائمة") ||
-                                tracksText.getText().toString().startsWith("تعذر") ||
-                                tracksText.getText().toString().startsWith("لا توجد") ||
-                                tracksText.getText().toString().startsWith("لم تُقرأ"))) {
-                            tracksText.setText(b);
-                        }
+                        if (status != null) status.setText(result);
                     }
                 });
             }
         });
     }
 
-    private static Method findTrackSelector(Object player, Object track) {
+        private static Method findTrackSelector(Object player, Object track) {
         if (player == null || track == null) return null;
         for (Method m : player.getClass().getMethods()) {
             if ("O".equals(m.getName()) && m.getParameterTypes().length == 1

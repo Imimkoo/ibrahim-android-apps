@@ -140,7 +140,7 @@ public class MainActivity extends Activity {
             hideKeyboard();
             searchVideos("", false);
         });
-        LinearLayout exploreLp = new LinearLayout.LayoutParams(0, -1, 1);
+        LinearLayout.LayoutParams exploreLp = new LinearLayout.LayoutParams(0, -1, 1);
         exploreLp.setMargins(dp(8), 0, 0, 0);
         buttons.addView(explore, exploreLp);
 

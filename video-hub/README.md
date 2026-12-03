@@ -6,7 +6,7 @@ Android 18+ video discovery prototype with a source-adapter design.
 
 - Add one or more PeerTube server origins over HTTPS.
 - Search all configured servers concurrently through the documented PeerTube REST API.
-- Use the server's documented NSFW flag and exclude items that are not marked NSFW.
+- Filter strictly for PeerTube NSFW flag `2` (`EXPLICIT_SEX`), excluding generic NSFW/violent-only items. This depends on the instance publishing that metadata accurately.
 - Retrieve the server's related-video recommendations and search other configured servers using the selected video's tags/title.
 - Play exposed HLS/DASH/direct files in AndroidX Media3; if the provider does not expose a direct stream, fall back to its own HTTPS embed/watch page inside WebView.
 - Save the configured server list locally on the device.

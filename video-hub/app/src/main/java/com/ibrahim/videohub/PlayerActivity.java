@@ -162,7 +162,7 @@ public class PlayerActivity extends Activity {
 
             try {
                 JSONObject recommendations = getJson(host + "/api/v1/recommendations/videos"
-                        + "?videoId=" + Uri.encode(uuid) + "&count=15&nsfw=true");
+                        + "?videoId=" + Uri.encode(uuid) + "&count=15&nsfw=true&nsfwFlagsIncluded=2");
                 addNsfwVideos(related, recommendations, host, uuid);
             } catch (Exception ignored) {}
 
@@ -175,6 +175,7 @@ public class PlayerActivity extends Activity {
                                 .appendQueryParameter("count", "12")
                                 .appendQueryParameter("sort", "trending")
                                 .appendQueryParameter("nsfw", "true")
+                                .appendQueryParameter("nsfwFlagsIncluded", "2")
                                 .build().toString();
                         JSONObject response = getJson(address);
                         addNsfwVideos(related, response, source, uuid);
@@ -303,12 +304,18 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    private boolean isExplicitAdult(JSONObject item) {
+        if (!item.optBoolean("nsfw", false)) return false;
+        // PeerTube flag 2 denotes EXPLICIT_SEX, not generic NSFW or violence.
+        return (item.optInt("nsfwFlags", 0) & 2) != 0;
+    }
+
     private void addNsfwVideos(List<MainActivity.Video> out, JSONObject response, String source, String excludeUuid) {
         JSONArray data = response.optJSONArray("data");
         if (data == null) return;
         for (int i = 0; i < data.length(); i++) {
             JSONObject item = data.optJSONObject(i);
-            if (item == null || !item.optBoolean("nsfw", false)) continue;
+            if (item == null || !isExplicitAdult(item)) continue;
             String id = item.optString("uuid", "");
             String name = item.optString("name", "");
             if (id.isEmpty() || id.equals(excludeUuid) || name.isEmpty()) continue;

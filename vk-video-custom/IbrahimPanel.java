@@ -494,20 +494,20 @@ private static void showPanel(final View container) {
 
     private static void rememberDiscoveryQuery(Context context, String query) {
         if (query == null) return;
-        String clean = query.trim().replace('\\n', ' ');
+        String clean = query.trim().replace('\n', ' ');
         if (clean.isEmpty()) return;
         SharedPreferences p = prefs(context);
         String stored = p.getString("discovery_recent_queries", "");
         List<String> recent = new ArrayList<String>();
         if (!stored.isEmpty()) {
-            for (String item : stored.split("\\n")) {
+            for (String item : stored.split("\n")) {
                 if (!item.trim().isEmpty() && !item.equalsIgnoreCase(clean)) recent.add(item);
             }
         }
         recent.add(0, clean);
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < recent.size() && i < 8; i++) {
-            if (i > 0) out.append('\\n');
+            if (i > 0) out.append('\n');
             out.append(recent.get(i));
         }
         p.edit().putString("discovery_recent_queries", out.toString()).apply();

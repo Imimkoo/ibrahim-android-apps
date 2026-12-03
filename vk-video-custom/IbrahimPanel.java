@@ -174,6 +174,7 @@ private static void showPanel(final View container) {
         targetBar.setMax(59);
         resumeBar.setMax(59);
         targetBar.setProgress(Math.max(0, Math.min(59, getTargetMs(context) / 500 - 1)));
+        resumeBar.setMax(targetBar.getProgress());
         resumeBar.setProgress(Math.max(0, Math.min(targetBar.getProgress(),
                 getResumeMs(context) / 500 - 1)));
 

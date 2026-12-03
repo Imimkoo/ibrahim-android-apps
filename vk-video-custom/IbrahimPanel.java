@@ -214,6 +214,8 @@ private static void showPanel(final View container) {
         });
 
         addDivider(context, root);
+        addDiscoveryControls(context, root, player);
+        addDivider(context, root);
         TextView infoHeading = text(context, "معلومات الفيديو الحالي", 13, true);
         root.addView(infoHeading);
         final TextView status = text(context, "جارٍ قراءة بيانات المشغّل…", 11, false);
@@ -291,11 +293,112 @@ private static void showPanel(final View container) {
     }
 
     private static void showVkSearch(Context context, String rawQuery, String title) {
-        String query = rawQuery == null ? "" : rawQuery.trim();
-        if (query.isEmpty()) {
+        openDiscoveryDialog(context, rawQuery, "vk");
+    }
+
+    private static void addDiscoveryControls(final Context context, LinearLayout root,
+                                             final Object player) {
+        TextView heading = text(context, "البحث والتوصيات", 13, true);
+        root.addView(heading);
+        TextView hint = text(context,
+                "بحث VK الأصلي + فهرس فيديوهات عام من الويب", 10, false);
+        hint.setTextColor(0xFFB8C4D3);
+        root.addView(hint);
+
+        final EditText query = new EditText(context);
+        query.setSingleLine(true);
+        query.setTextSize(14f);
+        query.setTextColor(Color.WHITE);
+        query.setHintTextColor(0xFF9BA9B9);
+        query.setHint("اسم فيديو أو موضوع للبحث");
+        query.setPadding(dp(context, 10), dp(context, 4), dp(context, 10), dp(context, 4));
+        query.setBackground(roundRect(0xFF202D3F, dp(context, 8)));
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        root.addView(query, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 46)));
+
+        LinearLayout searchRow = new LinearLayout(context);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button vkButton = discoveryButton(context, "بحث VK");
+        Button indexButton = discoveryButton(context, "الفهرس العام");
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0,
+                dp(context, 42), 1f);
+        half.setMargins(dp(context, 2), dp(context, 3), dp(context, 2), dp(context, 3));
+        searchRow.addView(vkButton, half);
+        searchRow.addView(indexButton, new LinearLayout.LayoutParams(0,
+                dp(context, 42), 1f));
+        root.addView(searchRow);
+
+        Button relatedButton = discoveryButton(context, "فيديوهات مشابهة للفيديو الحالي");
+        root.addView(relatedButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 42)));
+
+        vkButton.setOnClickListener(v -> {
+            String q = query.getText() == null ? "" : query.getText().toString();
+            openDiscoveryDialog(context, q, "vk");
+        });
+        indexButton.setOnClickListener(v -> {
+            String q = query.getText() == null ? "" : query.getText().toString();
+            openDiscoveryDialog(context, q, "public");
+        });
+        relatedButton.setOnClickListener(v -> {
+            String title = extractVideoTitle(player);
+            if (title == null || title.trim().isEmpty()) {
+                String fallback = query.getText() == null ? "" : query.getText().toString().trim();
+                if (fallback.isEmpty()) {
+                    Toast.makeText(context,
+                            "تعذر قراءة عنوان الفيديو الحالي؛ اكتب موضوعًا للبحث أولًا",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                title = fallback;
+            }
+            openDiscoveryDialog(context, title, "public");
+        });
+        query.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                openDiscoveryDialog(context, query.getText().toString(), "public");
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private static Button discoveryButton(Context context, String label) {
+        Button button = new Button(context);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(11f);
+        return button;
+    }
+
+    private static void openDiscoveryDialog(final Context context, String rawQuery,
+                                            String initialSource) {
+        final String initial = rawQuery == null ? "" : rawQuery.trim();
+        if (initial.isEmpty()) {
             Toast.makeText(context, "اكتب كلمة للبحث أولًا", Toast.LENGTH_SHORT).show();
             return;
         }
+
+        final LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6));
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        final EditText query = new EditText(context);
+        query.setSingleLine(true);
+        query.setText(initial);
+        query.setTextSize(14f);
+        query.setHint("اسم فيديو أو موضوع");
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        root.addView(query, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 48)));
+
+        final TextView sourceLabel = text(context, "", 10, false);
+        sourceLabel.setTextColor(0xFFB8C4D3);
+        root.addView(sourceLabel);
+
         final WebView web = new WebView(context);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -303,25 +406,111 @@ private static void showPanel(final View container) {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        web.setBackgroundColor(Color.BLACK);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return false;
+                if (url == null) return true;
+                if (url.startsWith("https://") || url.startsWith("http://")) return false;
+                try {
+                    context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Throwable ignored) {}
+                return true;
             }
         });
-        android.webkit.CookieManager.getInstance().setAcceptCookie(true);
-        web.loadUrl("https://vkvideo.ru/?q=" + Uri.encode(query));
-        AlertDialog dialog = new AlertDialog.Builder(context)
-                .setTitle(title)
-                .setView(web)
+        android.webkit.CookieManager cookies = android.webkit.CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            cookies.setAcceptThirdPartyCookies(web, true);
+        }
+        root.addView(web, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final AlertDialog dialog = new AlertDialog.Builder(context)
+                .setTitle("اكتشاف الفيديوهات")
+                .setView(root)
                 .setNegativeButton("إغلاق", null)
                 .create();
-        dialog.setOnDismissListener(d -> web.destroy());
+
+        final String[] activeSource = new String[] { initialSource };
+        final Runnable[] loader = new Runnable[1];
+        loader[0] = () -> {
+            String q = query.getText() == null ? "" : query.getText().toString().trim();
+            if (q.isEmpty()) {
+                Toast.makeText(context, "اكتب كلمة للبحث أولًا", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            rememberDiscoveryQuery(context, q);
+            String url;
+            if ("vk".equals(activeSource[0])) {
+                sourceLabel.setText("المصدر: بحث VK Video الأصلي · نتائج VK فقط");
+                url = "https://vkvideo.ru/?q=" + Uri.encode(q);
+            } else {
+                sourceLabel.setText("المصدر: فهرس Yandex Video العام · صفحات فيديو عامة مفهرسة");
+                url = "https://yandex.com/video/search?text=" + Uri.encode(q);
+            }
+            web.loadUrl(url);
+        };
+
+        LinearLayout providerRow = new LinearLayout(context);
+        providerRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button vkProvider = discoveryButton(context, "VK الأصلي");
+        Button publicProvider = discoveryButton(context, "الفهرس العام");
+        providerRow.addView(vkProvider, new LinearLayout.LayoutParams(0,
+                dp(context, 42), 1f));
+        providerRow.addView(publicProvider, new LinearLayout.LayoutParams(0,
+                dp(context, 42), 1f));
+        root.addView(providerRow, 1);
+        vkProvider.setOnClickListener(v -> { activeSource[0] = "vk"; loader[0].run(); });
+        publicProvider.setOnClickListener(v -> { activeSource[0] = "public"; loader[0].run(); });
+        query.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                loader[0].run();
+                return true;
+            }
+            return false;
+        });
+
+        dialog.setOnDismissListener(d -> {
+            web.stopLoading();
+            web.setWebViewClient(null);
+            web.destroy();
+        });
         dialog.show();
         if (dialog.getWindow() != null) {
-            int height = (int) (context.getResources().getDisplayMetrics().heightPixels * 0.84f);
-            dialog.getWindow().setLayout(
-                    LinearLayout.LayoutParams.MATCH_PARENT, height);
+            int width = Math.min(context.getResources().getDisplayMetrics().widthPixels - dp(context, 18),
+                    dp(context, 520));
+            int height = (int) (context.getResources().getDisplayMetrics().heightPixels * 0.88f);
+            dialog.getWindow().setLayout(width, height);
         }
+        activeSource[0] = "vk".equals(initialSource) ? "vk" : "public";
+        loader[0].run();
+    }
+
+    private static void rememberDiscoveryQuery(Context context, String query) {
+        if (query == null) return;
+        String clean = query.trim().replace("\\n", " ");
+        if (clean.isEmpty()) return;
+        SharedPreferences p = prefs(context);
+        String stored = p.getString("discovery_recent_queries", "");
+        List<String> recent = new ArrayList<String>();
+        if (!stored.isEmpty()) {
+            for (String item : stored.split("\\n")) {
+                if (!item.trim().isEmpty() && !item.equalsIgnoreCase(clean)) recent.add(item);
+            }
+        }
+        recent.add(0, clean);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < recent.size() && i < 8; i++) {
+            if (i > 0) out.append('\\n');
+            out.append(recent.get(i));
+        }
+        p.edit().putString("discovery_recent_queries", out.toString()).apply();
     }
 
     private static void showDownloadLinks(final View container, final Object player) {
@@ -617,17 +806,8 @@ private static void readSnapshot(final View container, final Object player,
 
     private static void openPublicSearch(Context context, String rawQuery, boolean similar) {
         String query = rawQuery == null ? "" : rawQuery.trim();
-        if (query.isEmpty()) {
-            Toast.makeText(context, "اكتب كلمة للبحث أولًا", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String scoped = "site:vk.com/video " + query + (similar ? " فيديو مشابه" : "");
-        String url = "https://www.google.com/search?q=" + Uri.encode(scoped) + "&safe=off";
-        try {
-            context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (Throwable error) {
-            Toast.makeText(context, "تعذر فتح البحث الخارجي", Toast.LENGTH_SHORT).show();
-        }
+        if (similar && !query.isEmpty()) query = query + " فيديوهات مرتبطة";
+        openDiscoveryDialog(context, query, "public");
     }
 
     private static String extractVideoTitle(Object player) {

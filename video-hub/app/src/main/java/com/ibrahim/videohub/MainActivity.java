@@ -175,7 +175,7 @@ public class MainActivity extends Activity {
         progressLp.topMargin = dp(12);
         root.addView(progress, progressLp);
 
-        status = text("أضف مصدراً ثم ابدأ البحث. النتائج تعرض فقط الفيديوهات التي يعلّمها المصدر بأنها NSFW.", 13, false, 0xFFB6BEC9);
+        status = text("أضف مصدراً ثم ابدأ البحث. النتائج تعرض فقط الفيديوهات التي يصنّفها المصدر صراحةً كمحتوى جنسي للبالغين.", 13, false, 0xFFB6BEC9);
         status.setPadding(0, dp(12), 0, dp(8));
         root.addView(status);
 
@@ -292,7 +292,7 @@ public class MainActivity extends Activity {
                 results.clear();
                 results.addAll(finalResults);
                 if (results.isEmpty()) {
-                    status.setText("لم تصل نتائج NSFW من المصادر الحالية. قد يكون البحث العالمي غير مفعّل على الخادم، أو لا توجد نتائج مطابقة.");
+                    status.setText("لم تصل نتائج مصنّفة صراحةً EXPLICIT_SEX من المصادر الحالية. قد لا يدعم الخادم هذه العلامة أو لا توجد نتائج مطابقة.");
                     return;
                 }
                 status.setText("تم العثور على " + results.size() + " فيديو من " + selectedSources.size() + " مصدر. اضغط على فيديو للتشغيل.");
@@ -308,7 +308,8 @@ public class MainActivity extends Activity {
             if (query == null || query.trim().isEmpty()) {
                 builder = Uri.parse(host + "/api/v1/recommendations/videos").buildUpon()
                         .appendQueryParameter("count", "25")
-                        .appendQueryParameter("nsfw", "true");
+                        .appendQueryParameter("nsfw", "true")
+                        .appendQueryParameter("nsfwFlagsIncluded", "2");
             } else {
                 builder = Uri.parse(host + "/api/v1/search/videos").buildUpon()
                         .appendQueryParameter("search", query)
@@ -321,7 +322,7 @@ public class MainActivity extends Activity {
             if (data == null) return out;
             for (int i = 0; i < data.length(); i++) {
                 JSONObject item = data.optJSONObject(i);
-                if (item == null || !item.optBoolean("nsfw", false)) continue;
+                if (item == null || !isExplicitAdult(item)) continue;
                 String uuid = item.optString("uuid", "");
                 String name = item.optString("name", "").trim();
                 if (uuid.isEmpty() || name.isEmpty()) continue;
@@ -352,6 +353,12 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {}
         return out;
+    }
+
+    private boolean isExplicitAdult(JSONObject item) {
+        if (!item.optBoolean("nsfw", false)) return false;
+        // PeerTube NSFW flag 2 is EXPLICIT_SEX; ignore violent/other NSFW flags.
+        return (item.optInt("nsfwFlags", 0) & 2) != 0;
     }
 
     private JSONObject getJson(String address) throws Exception {

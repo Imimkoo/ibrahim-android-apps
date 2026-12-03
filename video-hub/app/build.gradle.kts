@@ -1,0 +1,28 @@
+plugins {
+    id("com.android.application") version "8.13.1"
+}
+
+android {
+    namespace = "com.ibrahim.videohub"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.ibrahim.videohub"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
+}

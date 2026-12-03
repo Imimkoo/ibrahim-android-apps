@@ -1,18 +1,28 @@
-# Ibrahim Video Hub
+# Ibrahim Video Hub 2.0
 
-Android 18+ video discovery prototype with a source-adapter design.
+Standalone Android client backed by the public PeerTube global search index.
 
-## Included in this build
+## Sources are preconfigured
 
-- Add one or more PeerTube server origins over HTTPS.
-- Search all configured servers concurrently through the documented PeerTube REST API.
-- Filter strictly for PeerTube NSFW flag `2` (`EXPLICIT_SEX`), excluding generic NSFW/violent-only items. This depends on the instance publishing that metadata accurately.
-- Retrieve the server's related-video recommendations and search other configured servers using the selected video's tags/title.
-- Play exposed HLS/DASH/direct files in AndroidX Media3; if the provider does not expose a direct stream, fall back to its own HTTPS embed/watch page inside WebView.
-- Save the configured server list locally on the device.
+The app uses the SepiaSearch global PeerTube index directly:
+- Catalog: `https://sepiasearch.org/api/v1/search/videos`
+- Video detail and media: the exact canonical HTTPS origin returned for each public indexed video.
+- No manual server entry, account, API key, or instance list is required.
 
-## Important limits
+SepiaSearch is the global index promoted by the PeerTube project. It allows the app to search across indexed PeerTube instances instead of asking users to register individual server URLs.
 
-This is the first working provider adapter, not a universal crawler. PeerTube global search is controlled by each instance administrator; an instance may only return videos known to that server. Other sites need separate, documented API/feed/embed adapters. DRM, login walls, private videos, captchas, and provider playback rules are left to the provider and are not bypassed.
+## Safety and content filtering
 
-The age screen is a user declaration, not identity or age verification. Use only lawful content involving consenting adults and respect each source's rules and rights.
+- First-launch age confirmation (18+).
+- Only results with `nsfw=true`, `nsfwFlags & 2 != 0` (`EXPLICIT_SEX`), public privacy id 1, and published state id 1 are shown.
+- Video details are re-checked at the origin before native playback.
+- No arbitrary URL input, scraping of unrelated websites, account bypass, DRM bypass, or private/unlisted video resolution.
+- Use only lawful content involving consenting adults and respect origin server policies.
+
+## Playback
+
+Media3 is used for public HLS, DASH, and direct media files exposed by the origin API. If no usable direct media URL is exposed, the origin's HTTPS embed/watch page is opened in an in-app WebView.
+
+## Build identity
+
+Application ID: `com.ibrahim.videohub.global` so it installs alongside the first prototype rather than attempting an update signed with a different temporary debug certificate.

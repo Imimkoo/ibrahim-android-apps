@@ -1,16 +1,13 @@
 package com.ibrahim.videohub;
 
 import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
@@ -39,12 +36,13 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class PlayerActivity extends Activity {
-    private static final String PREFS = "ibrahim_video_hub";
+    private static final String INDEX_ORIGIN = MainActivity.INDEX_ORIGIN;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
 
@@ -63,17 +61,46 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        host = getIntent().getStringExtra("host");
+        host = normalizeOrigin(getIntent().getStringExtra("host"));
         uuid = getIntent().getStringExtra("uuid");
         title = getIntent().getStringExtra("title");
         watchUrl = getIntent().getStringExtra("watch_url");
         embedUrl = getIntent().getStringExtra("embed_url");
-        if (host == null || uuid == null || !host.startsWith("https://")) {
+        if (host == null || uuid == null || uuid.isEmpty() || !isSafeWatchUrl(watchUrl, host)) {
             finish();
             return;
         }
         buildUi();
         loadPlayerAndRelated();
+    }
+
+    private String normalizeOrigin(String value) {
+        try {
+            if (value == null) return null;
+            URL url = new URL(value);
+            if (!"https".equalsIgnoreCase(url.getProtocol()) || url.getUserInfo() != null
+                    || url.getQuery() != null || url.getRef() != null) return null;
+            if (url.getPath() != null && !url.getPath().isEmpty() && !"/".equals(url.getPath())) return null;
+            String h = url.getHost();
+            if (h == null || h.isEmpty() || h.equalsIgnoreCase("localhost")
+                    || h.endsWith(".local") || h.endsWith(".internal")) return null;
+            return "https://" + h.toLowerCase(Locale.US) + (url.getPort() > 0 && url.getPort() != 443 ? ":" + url.getPort() : "");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean isSafeWatchUrl(String address, String origin) {
+        try {
+            URL url = new URL(address);
+            URL base = new URL(origin);
+            return "https".equalsIgnoreCase(url.getProtocol())
+                    && base.getHost().equalsIgnoreCase(url.getHost())
+                    && url.getPath() != null && url.getPath().contains("/videos/watch/")
+                    && url.getUserInfo() == null;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void buildUi() {
@@ -97,7 +124,7 @@ public class PlayerActivity extends Activity {
         heading.setPadding(0, dp(12), 0, dp(8));
         root.addView(heading);
 
-        playbackStatus = text("جارٍ فحص طرق التشغيل المتاحة من المصدر…", 12, false, 0xFFABB5C2);
+        playbackStatus = text("جارٍ فحص رابط الفيديو الأصلي…", 12, false, 0xFFABB5C2);
         root.addView(playbackStatus);
 
         playerView = new PlayerView(this);
@@ -128,13 +155,13 @@ public class PlayerActivity extends Activity {
         webLp.topMargin = dp(8);
         root.addView(webView, webLp);
 
-        Button original = button("فتح صفحة المصدر داخل التطبيق");
+        Button original = button("فتح مشغل المصدر داخل التطبيق");
         original.setOnClickListener(v -> showOriginalPage());
         LinearLayout.LayoutParams originalLp = new LinearLayout.LayoutParams(-1, dp(44));
         originalLp.topMargin = dp(10);
         root.addView(original, originalLp);
 
-        TextView relatedTitle = text("فيديوهات مشابهة من مصادر أخرى", 16, true, 0xFFF0F2F5);
+        TextView relatedTitle = text("اقتراحات مشابهة من خوادم أخرى", 16, true, 0xFFF0F2F5);
         relatedTitle.setPadding(0, dp(20), 0, dp(8));
         root.addView(relatedTitle);
         relatedBox = new LinearLayout(this);
@@ -143,59 +170,98 @@ public class PlayerActivity extends Activity {
     }
 
     private void loadPlayerAndRelated() {
-        playbackStatus.setText("جارٍ جلب ملف التشغيل والتوصيات من المصدر…");
+        playbackStatus.setText("جارٍ جلب بيانات الفيديو من خادمه الأصلي والبحث عالمياً عن المشابه…");
         executor.execute(() -> {
             JSONObject details = null;
+            String detailError = null;
             try {
-                details = getJson(host + "/api/v1/videos/" + Uri.encode(uuid));
-            } catch (Exception ignored) {}
-
-            String stream = null;
-            List<MainActivity.Video> related = new ArrayList<>();
-            String term = "";
-            if (details != null) {
-                stream = chooseStream(details);
-                JSONArray tags = details.optJSONArray("tags");
-                if (tags != null && tags.length() > 0) term = tags.optString(0, "");
-            }
-            if (term.isEmpty()) term = firstUsefulWords(title);
-
-            try {
-                JSONObject recommendations = getJson(host + "/api/v1/recommendations/videos"
-                        + "?videoId=" + Uri.encode(uuid) + "&count=15&nsfw=true&nsfwFlagsIncluded=2");
-                addNsfwVideos(related, recommendations, host, uuid);
-            } catch (Exception ignored) {}
-
-            if (!term.isEmpty()) {
-                for (String source : loadSources()) {
-                    if (source.equals(host) || related.size() >= 30) continue;
-                    try {
-                        String address = Uri.parse(source + "/api/v1/search/videos").buildUpon()
-                                .appendQueryParameter("search", term)
-                                .appendQueryParameter("count", "12")
-                                .appendQueryParameter("sort", "trending")
-                                .appendQueryParameter("nsfw", "true")
-                                .appendQueryParameter("nsfwFlagsIncluded", "2")
-                                .build().toString();
-                        JSONObject response = getJson(address);
-                        addNsfwVideos(related, response, source, uuid);
-                    } catch (Exception ignored) {}
+                details = getJson(host + "/api/v1/videos/" + Uri.encode(uuid), host);
+                if (!isPublicExplicit(details)) {
+                    details = null;
+                    detailError = "الخادم لم يؤكد أن الفيديو عام ومصنّف للمحتوى الجنسي للبالغين.";
                 }
+            } catch (Exception e) {
+                detailError = e.getMessage();
+            }
+
+            String stream = details == null ? null : chooseStream(details);
+            String selectedEmbed = embedUrl;
+            if (details != null) {
+                String candidate = MainActivity.safeAssetUrl(host, details.optString("embedPath", ""), true);
+                if (!candidate.isEmpty()) selectedEmbed = candidate;
+            }
+
+            List<MainActivity.Video> related = new ArrayList<>();
+            Set<String> relatedKeys = new HashSet<>();
+            List<String> terms = new ArrayList<>();
+            if (details != null) {
+                JSONArray tags = details.optJSONArray("tags");
+                if (tags != null) {
+                    for (int i = 0; i < tags.length() && terms.size() < 3; i++) {
+                        String tag = tags.optString(i, "").trim();
+                        if (tag.length() >= 2 && !terms.contains(tag)) terms.add(tag);
+                    }
+                }
+            }
+            if (terms.isEmpty()) {
+                String titleTerm = firstUsefulWords(title);
+                if (!titleTerm.isEmpty()) terms.add(titleTerm);
+            }
+
+            for (String term : terms) {
+                if (related.size() >= 30) break;
+                try {
+                    JSONObject response = searchGlobal(term);
+                    JSONArray data = response.optJSONArray("data");
+                    if (data == null) continue;
+                    for (int i = 0; i < data.length(); i++) {
+                        MainActivity.Video candidate = MainActivity.parseIndexedVideo(data.optJSONObject(i));
+                        if (candidate == null) continue;
+                        String key = candidate.host + "|" + candidate.uuid;
+                        if (key.equals(host + "|" + uuid) || !relatedKeys.add(key)) continue;
+                        related.add(candidate);
+                        if (related.size() >= 30) break;
+                    }
+                } catch (Exception ignored) {}
             }
 
             final String selectedStream = stream;
+            final String selectedEmbedFinal = selectedEmbed;
             final List<MainActivity.Video> finalRelated = related;
+            final String finalError = detailError;
             handler.post(() -> {
                 if (isFinishing()) return;
+                embedUrl = selectedEmbedFinal;
                 if (selectedStream != null) {
                     startNativePlayback(selectedStream);
                 } else {
-                    playbackStatus.setText("المصدر لم يعرض رابط تشغيل مباشر. سنستخدم مشغل الموقع الأصلي داخل التطبيق.");
+                    playbackStatus.setText(finalError == null
+                            ? "لا يوجد ملف تشغيل مباشر معلن. سنفتح مشغل الخادم الأصلي داخل التطبيق."
+                            : "تعذّر قراءة ملف التشغيل من المصدر. سنحاول فتح صفحة المصدر داخل التطبيق.");
                     showOriginalPage();
                 }
                 renderRelated(finalRelated);
             });
         });
+    }
+
+    private JSONObject searchGlobal(String term) throws Exception {
+        Uri.Builder builder = Uri.parse(INDEX_ORIGIN + "/api/v1/search/videos").buildUpon()
+                .appendQueryParameter("search", term)
+                .appendQueryParameter("start", "0")
+                .appendQueryParameter("count", "20")
+                .appendQueryParameter("sort", "-trending")
+                .appendQueryParameter("nsfw", "true")
+                .appendQueryParameter("nsfwFlagsIncluded", "2");
+        return getJson(builder.build().toString(), INDEX_ORIGIN);
+    }
+
+    private boolean isPublicExplicit(JSONObject video) {
+        if (video == null || !MainActivity.isExplicitAdult(video)) return false;
+        JSONObject privacy = video.optJSONObject("privacy");
+        JSONObject state = video.optJSONObject("state");
+        return privacy != null && privacy.optInt("id", -1) == 1
+                && state != null && state.optInt("id", -1) == 1;
     }
 
     private String chooseStream(JSONObject video) {
@@ -204,8 +270,8 @@ public class PlayerActivity extends Activity {
             for (int i = 0; i < playlists.length(); i++) {
                 JSONObject playlist = playlists.optJSONObject(i);
                 if (playlist == null) continue;
-                String url = playlist.optString("playlistUrl", "");
-                if (url.startsWith("https://")) return url;
+                String url = MainActivity.safeAssetUrl(host, playlist.optString("playlistUrl", ""), false);
+                if (!url.isEmpty()) return url;
             }
         }
         JSONArray files = video.optJSONArray("files");
@@ -215,10 +281,10 @@ public class PlayerActivity extends Activity {
             for (int i = 0; i < files.length(); i++) {
                 JSONObject file = files.optJSONObject(i);
                 if (file == null) continue;
-                String url = file.optString("fileUrl", "");
+                String url = MainActivity.safeAssetUrl(host, file.optString("fileUrl", ""), false);
                 JSONObject resolution = file.optJSONObject("resolution");
                 int height = resolution == null ? 0 : resolution.optInt("id", 0);
-                if (url.startsWith("https://") && height >= bestHeight) {
+                if (!url.isEmpty() && height >= bestHeight) {
                     best = url;
                     bestHeight = height;
                 }
@@ -236,23 +302,23 @@ public class PlayerActivity extends Activity {
             }
             player = new ExoPlayer.Builder(this).build();
             playerView.setPlayer(player);
-            String lower = address.toLowerCase();
+            String lower = address.toLowerCase(Locale.US);
             MediaItem.Builder item = new MediaItem.Builder().setUri(address);
             if (lower.contains(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
             else if (lower.contains(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD);
             player.addListener(new Player.Listener() {
                 @Override
                 public void onPlayerError(PlaybackException error) {
-                    playbackStatus.setText("تعذّر التشغيل المباشر؛ سنحوّل إلى مشغل الموقع.");
+                    playbackStatus.setText("تعذّر التشغيل المباشر؛ سنحوّل إلى مشغل الخادم.");
                     showOriginalPage();
                 }
             });
             player.setMediaItem(item.build());
             player.prepare();
             player.play();
-            playbackStatus.setText("التشغيل عبر مشغل التطبيق · Media3");
+            playbackStatus.setText("التشغيل عبر مشغل التطبيق · Media3 · " + host.replace("https://", ""));
         } catch (Exception e) {
-            playbackStatus.setText("تعذّر إعداد المشغل؛ تم التحويل إلى صفحة المصدر.");
+            playbackStatus.setText("تعذّر إعداد المشغل؛ سنحوّل إلى مشغل الخادم.");
             showOriginalPage();
         }
     }
@@ -263,20 +329,27 @@ public class PlayerActivity extends Activity {
         if (player != null) player.pause();
         playerView.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
-        String address = (embedUrl == null || !embedUrl.startsWith("https://")) ? watchUrl : embedUrl;
-        if (address == null || !address.startsWith("https://")) address = host + "/videos/watch/" + Uri.encode(uuid);
+        String address = (embedUrl != null && isSafeHttps(embedUrl)) ? embedUrl : watchUrl;
+        if (!isSafeHttps(address)) {
+            playbackStatus.setText("رابط تشغيل المصدر غير صالح أو غير آمن.");
+            return;
+        }
         webView.loadUrl(address);
-        playbackStatus.setText("مشغل المصدر الأصلي داخل التطبيق. بعض المواقع قد تتطلب تسجيل دخول أو ترفض التضمين.");
+        playbackStatus.setText("مشغل الخادم الأصلي داخل التطبيق. قد يفرض الخادم شروطه الخاصة بالتضمين.");
+    }
+
+    private boolean isSafeHttps(String address) {
+        try {
+            return address != null && "https".equalsIgnoreCase(new URL(address).getProtocol());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void renderRelated(List<MainActivity.Video> videos) {
         relatedBox.removeAllViews();
-        Set<String> seen = new HashSet<>();
         int shown = 0;
         for (MainActivity.Video video : videos) {
-            if (video == null || !video.nsfw) continue;
-            String key = video.host + "|" + video.uuid;
-            if (!seen.add(key)) continue;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -285,7 +358,7 @@ public class PlayerActivity extends Activity {
             lp.bottomMargin = dp(7);
             relatedBox.addView(row, lp);
             row.addView(text(video.title, 14, true, Color.WHITE));
-            String source = video.creator.isEmpty() ? video.host : video.creator + " · " + video.host;
+            String source = video.creator.isEmpty() ? video.host.replace("https://", "") : video.creator + " · " + video.host.replace("https://", "");
             row.addView(text(source, 11, false, 0xFF9EA9B7));
             row.setOnClickListener(v -> {
                 Intent intent = new Intent(this, PlayerActivity.class);
@@ -300,80 +373,28 @@ public class PlayerActivity extends Activity {
             if (shown >= 25) break;
         }
         if (shown == 0) {
-            relatedBox.addView(text("لم يرجع المصدر اقتراحات إضافية. جرّب إضافة خوادم أخرى من الشاشة الرئيسية.", 12, false, 0xFF9EA9B7));
+            relatedBox.addView(text("لا توجد اقتراحات إضافية مرتبطة بالوسوم المتاحة لهذا الفيديو حالياً.", 12, false, 0xFF9EA9B7));
         }
     }
 
-    private boolean isExplicitAdult(JSONObject item) {
-        if (!item.optBoolean("nsfw", false)) return false;
-        // PeerTube flag 2 denotes EXPLICIT_SEX, not generic NSFW or violence.
-        return (item.optInt("nsfwFlags", 0) & 2) != 0;
-    }
-
-    private void addNsfwVideos(List<MainActivity.Video> out, JSONObject response, String source, String excludeUuid) {
-        JSONArray data = response.optJSONArray("data");
-        if (data == null) return;
-        for (int i = 0; i < data.length(); i++) {
-            JSONObject item = data.optJSONObject(i);
-            if (item == null || !isExplicitAdult(item)) continue;
-            String id = item.optString("uuid", "");
-            String name = item.optString("name", "");
-            if (id.isEmpty() || id.equals(excludeUuid) || name.isEmpty()) continue;
-
-            MainActivity.Video v = new MainActivity.Video();
-            v.host = source;
-            v.uuid = id;
-            v.title = name;
-            v.nsfw = true;
-            v.watchUrl = source + "/videos/watch/" + Uri.encode(id);
-            String embed = item.optString("embedPath", "");
-            v.embedUrl = embed.startsWith("https://") ? embed : (embed.startsWith("/") ? source + embed : source + "/videos/embed/" + Uri.encode(id));
-            JSONObject account = item.optJSONObject("account");
-            v.creator = account == null ? "" : account.optString("displayName", account.optString("name", ""));
-            v.views = item.optLong("views", 0);
-            v.duration = item.optLong("duration", 0);
-            out.add(v);
-        }
-    }
-
-    private List<String> loadSources() {
-        List<String> out = new ArrayList<>();
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        try {
-            JSONArray array = new JSONArray(prefs.getString("peertube_sources", "[]"));
-            for (int i = 0; i < array.length(); i++) {
-                String source = array.optString(i, "");
-                if (source.startsWith("https://")) out.add(source);
-            }
-        } catch (Exception ignored) {}
-        return out;
-    }
-
-    private String firstUsefulWords(String value) {
-        if (value == null) return "";
-        String[] parts = value.toLowerCase().split("[^\\p{L}\\p{N}]+");
-        StringBuilder out = new StringBuilder();
-        for (String part : parts) {
-            if (part.length() < 3) continue;
-            if (out.length() > 0) out.append(' ');
-            out.append(part);
-            if (out.length() > 55) break;
-        }
-        return out.toString();
-    }
-
-    private JSONObject getJson(String address) throws Exception {
+    private JSONObject getJson(String address, String expectedOrigin) throws Exception {
         HttpURLConnection connection = null;
         try {
             URL url = new URL(address);
-            if (!"https".equalsIgnoreCase(url.getProtocol())) throw new SecurityException("HTTPS required");
+            URL expected = new URL(expectedOrigin);
+            if (!"https".equalsIgnoreCase(url.getProtocol())
+                    || !expected.getHost().equalsIgnoreCase(url.getHost())) {
+                throw new SecurityException("رفض عنوان خارج نطاق المصدر المحدد");
+            }
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(10000);
-            connection.setReadTimeout(15000);
+            connection.setReadTimeout(18000);
+            connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "application/json");
-            connection.setRequestProperty("User-Agent", "IbrahimVideoHub/1.0 Android");
+            connection.setRequestProperty("User-Agent", "IbrahimVideoHub/2.0 Android");
             int code = connection.getResponseCode();
+            if (code >= 300 && code < 400) throw new IllegalStateException("المصدر أعاد تحويلاً غير متوقع");
             if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
             try (InputStream in = connection.getInputStream();
                  ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -382,7 +403,7 @@ public class PlayerActivity extends Activity {
                 int total = 0;
                 while ((n = in.read(buffer)) != -1) {
                     total += n;
-                    if (total > 3_000_000) throw new IllegalStateException("Response too large");
+                    if (total > 4_000_000) throw new IllegalStateException("استجابة أكبر من الحد المسموح");
                     out.write(buffer, 0, n);
                 }
                 return new JSONObject(out.toString("UTF-8"));
@@ -390,6 +411,19 @@ public class PlayerActivity extends Activity {
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private String firstUsefulWords(String value) {
+        if (value == null) return "";
+        String[] parts = value.toLowerCase(Locale.US).split("[^\\p{L}\\p{N}]+");
+        StringBuilder out = new StringBuilder();
+        for (String part : parts) {
+            if (part.length() < 3) continue;
+            if (out.length() > 0) out.append(' ');
+            out.append(part);
+            if (out.length() > 70) break;
+        }
+        return out.toString();
     }
 
     private TextView text(String value, int size, boolean bold, int color) {

@@ -1,4 +1,4 @@
-name: Build Ibrahim Video Hub APK
+name: Build Ibrahim Video Hub global-index APK
 
 on:
   push:
@@ -17,7 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -44,23 +44,43 @@ jobs:
           "$SDKMANAGER" "platform-tools" "build-tools;36.0.0" "platforms;android-36"
           echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
 
+      - name: Probe global PeerTube index (non-blocking)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL='https://sepiasearch.org/api/v1/search/videos?start=0&count=5&sort=-publishedAt&nsfw=true&nsfwFlagsIncluded=2'
+          curl --fail --silent --show-error --location --retry 3 --retry-delay 3 --max-time 45 "$URL" -o "$RUNNER_TEMP/sepia.json"
+          python3 - "$RUNNER_TEMP/sepia.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              value = json.load(f)
+          if not isinstance(value.get("data"), list):
+              raise SystemExit("SepiaSearch response is missing the documented data array")
+          print("SepiaSearch API responded with a valid video data array; returned", len(value["data"]), "items.")
+          PY
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :video-hub:app:assembleDebug
 
-      - name: Verify APK
+      - name: Verify package, alignment and signature
         shell: bash
         run: |
           set -euo pipefail
           APK="video-hub/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          aapt dump badging "$APK" | grep -E "package: name=|application-label:"
+          BADGING="$(aapt dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.ibrahim.videohub.global' versionCode='1' versionName='2.0.0'"
+          echo "$BADGING" | grep -F "application-label:'Ibrahim Video Hub'"
           zipalign -c -v 4 "$APK"
           apksigner verify --verbose "$APK"
+          unzip -tq "$APK"
+          sha256sum "$APK"
 
-      - name: Upload installable APK
+      - name: Upload universal APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ibrahim-Video-Hub-18plus-ARM64-universal
+          name: Ibrahim-Video-Hub-Global-18plus-Universal
           path: video-hub/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

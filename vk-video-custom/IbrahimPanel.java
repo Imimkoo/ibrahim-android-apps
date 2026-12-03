@@ -343,18 +343,22 @@ private static void showPanel(final View container) {
             openDiscoveryDialog(context, q, "public");
         });
         relatedButton.setOnClickListener(v -> {
-            String title = extractVideoTitle(player);
-            if (title == null || title.trim().isEmpty()) {
-                String fallback = query.getText() == null ? "" : query.getText().toString().trim();
-                if (fallback.isEmpty()) {
-                    Toast.makeText(context,
-                            "تعذر قراءة عنوان الفيديو الحالي؛ اكتب موضوعًا للبحث أولًا",
-                            Toast.LENGTH_LONG).show();
-                    return;
-                }
-                title = fallback;
-            }
-            openDiscoveryDialog(context, title, "public");
+            final String fallback = query.getText() == null
+                    ? "" : query.getText().toString().trim();
+            postToPlayer(player, () -> {
+                String currentTitle = extractVideoTitle(player);
+                final String discoveryQuery = currentTitle == null || currentTitle.trim().isEmpty()
+                        ? fallback : currentTitle.trim();
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (discoveryQuery.isEmpty()) {
+                        Toast.makeText(context,
+                                "تعذر قراءة عنوان الفيديو الحالي؛ اكتب موضوعًا للبحث أولًا",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    openDiscoveryDialog(context, discoveryQuery, "public");
+                });
+            });
         });
         query.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {

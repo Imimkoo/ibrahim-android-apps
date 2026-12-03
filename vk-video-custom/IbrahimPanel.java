@@ -494,7 +494,7 @@ private static void showPanel(final View container) {
 
     private static void rememberDiscoveryQuery(Context context, String query) {
         if (query == null) return;
-        String clean = query.trim().replace("\\n", " ");
+        String clean = query.trim().replace('\\n', ' ');
         if (clean.isEmpty()) return;
         SharedPreferences p = prefs(context);
         String stored = p.getString("discovery_recent_queries", "");

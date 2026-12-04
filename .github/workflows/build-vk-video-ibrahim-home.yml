@@ -6,7 +6,7 @@ on:
       - vk-video-red-2.0-work
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 jobs:
@@ -257,8 +257,8 @@ jobs:
               resume_anchor, resume_code, "OneVideoLoadControl.shouldStartPlayback"
           )
 
-          catalog_hook = "    invoke-super {p0, p1, p2}, Lcom/vk/core/fragments/FragmentImpl;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V\\n"
-          catalog_call = "    invoke-static {p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attachCatalogDiscovery(Landroid/view/View;)V\\n"
+          catalog_hook = "    invoke-super {p0, p1, p2}, Lcom/vk/core/fragments/FragmentImpl;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V\n"
+          catalog_call = "    invoke-static {p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attachCatalogDiscovery(Landroid/view/View;)V\n"
           catalog = patch_method(
               catalog,
               ".method public final onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",
@@ -514,8 +514,30 @@ jobs:
             echo "Zip alignment: valid"
           } | tee APK-VALIDATION.txt
 
-      - name: Upload patched APK
+      - name: Publish verified APK as a GitHub Release asset
         if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="vk-video-ibrahim-2.0-${GITHUB_RUN_ID}"
+          APK="vk-video-patches/vk-video-morphe-cloned.apk"
+          CHECKSUM="vk-video-patches/patched-apk.sha256"
+          VALIDATION="vk-video-patches/APK-VALIDATION.txt"
+          test -s "$APK"
+          test -s "$CHECKSUM"
+          test -s "$VALIDATION"
+          gh release create "$TAG" "$APK" "$CHECKSUM" "$VALIDATION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "VK Video Ibrahim 2.0 — Home Discovery #$GITHUB_RUN_NUMBER" \
+            --notes "Verified ARM64 APK. Includes Ibrahim discovery entry, public video search, Yandex No filter settings shortcut, and the Ibrahim player panel. VK's server-controlled native feed and age/profile restrictions remain unchanged."
+          echo "Release URL: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          echo "APK URL: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/vk-video-morphe-cloned.apk"
+
+      - name: Upload patched APK
+        if: false
         uses: actions/upload-artifact@v4
         with:
           name: VK-Video-Ibrahim-2.0-57448-ARM64-Home-Discovery
@@ -530,7 +552,7 @@ jobs:
           retention-days: 30
 
       - name: Upload diagnostics
-        if: always()
+        if: false
         uses: actions/upload-artifact@v4
         with:
           name: VK-Video-Ibrahim-Home-Discovery-build-diagnostics-${{ github.run_id }}

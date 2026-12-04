@@ -237,21 +237,27 @@ jobs:
 
           VIEW_FILE="$(find "$TMP" -path '*/one/video/view/OneVideoPlayerView.smali' -print -quit)"
           LOAD_FILE="$(find "$TMP" -path '*/bt7/a.smali' -print -quit)"
+          CATALOG_FILE="$(find "$TMP" -path '*/com/vk/video/ui/catalog/VideoCatalogFragment.smali' -print -quit)"
           test -n "$VIEW_FILE" || { echo "OneVideoPlayerView class not found in any APK DEX" >&2; exit 1; }
           test -n "$LOAD_FILE" || { echo "OneVideoLoadControl class not found in any APK DEX" >&2; exit 1; }
+          test -n "$CATALOG_FILE" || { echo "VideoCatalogFragment class not found in any APK DEX" >&2; exit 1; }
           VIEW_ROOT="${VIEW_FILE%/one/video/view/OneVideoPlayerView.smali}"
           LOAD_ROOT="${LOAD_FILE%/bt7/a.smali}"
+          CATALOG_ROOT="${CATALOG_FILE%/com/vk/video/ui/catalog/VideoCatalogFragment.smali}"
           VIEW_DEX="${VIEW_ROOT##*/smali-}"
           LOAD_DEX="${LOAD_ROOT##*/smali-}"
+          CATALOG_DEX="${CATALOG_ROOT##*/smali-}"
 
-          python3 - "$VIEW_FILE" "$LOAD_FILE" <<'PY'
+          python3 - "$VIEW_FILE" "$LOAD_FILE" "$CATALOG_FILE" <<'PY'
           from pathlib import Path
           import sys
 
           view_path = Path(sys.argv[1])
           load_path = Path(sys.argv[2])
+          catalog_path = Path(sys.argv[3])
           view = view_path.read_text()
           load = load_path.read_text()
+          catalog = catalog_path.read_text()
 
           def patch_method(source, signature, anchor, insertion, label):
               start = source.find(signature)

@@ -1,9 +1,7 @@
 name: Build VK Video Ibrahim Home Discovery APK
 
 on:
-  push:
-    branches:
-      - vk-video-red-2.0-work
+  workflow_dispatch:
 
 permissions:
   contents: write

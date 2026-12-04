@@ -351,7 +351,9 @@ private static void showPanel(final View container) {
                                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                                 dp(screen.getContext(), 48));
                     }
-                    ((android.view.ViewGroup) screen).addView(row, 0, lp);
+                    ((android.view.ViewGroup) screen).addView(row, lp);
+                    row.bringToFront();
+                    row.setElevation(dp(screen.getContext(), 5));
                 }
                 addCatalogTabChip(screen, row);
             }

@@ -328,7 +328,8 @@ private static void showPanel(final View container) {
     /** Adds an app-home entry to the VK Video catalog without changing VK's server feed. */
     public static void attachCatalogDiscovery(View screen) {
         if (!(screen instanceof android.view.ViewGroup)) return;
-        FrameLayout host = findCatalogFrame(screen, 0);
+        View appRoot = screen.getRootView();
+        FrameLayout host = findCatalogFrame(appRoot == null ? screen : appRoot, 0);
         if (host == null) return;
         View existing = CATALOG_BUTTONS.get(host);
         if (existing != null && existing.getParent() == host) return;
@@ -347,7 +348,7 @@ private static void showPanel(final View container) {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, dp(context, 38),
                 Gravity.TOP | Gravity.RIGHT);
-        lp.setMargins(0, dp(context, 8), dp(context, 10), 0);
+        lp.setMargins(0, dp(context, 76), dp(context, 10), 0);
         host.addView(button, lp);
         CATALOG_BUTTONS.put(host, button);
         button.setOnClickListener(v ->

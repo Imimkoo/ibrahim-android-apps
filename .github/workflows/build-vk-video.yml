@@ -321,8 +321,8 @@ jobs:
               resume_anchor, resume_code, "OneVideoLoadControl.shouldStartPlayback"
           )
 
-          catalog_hook = "    invoke-super {p0, p1, p2}, Lcom/vk/core/fragments/FragmentImpl;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V\\n"
-          catalog_call = "    invoke-static {p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attachCatalogDiscovery(Landroid/view/View;)V\\n"
+          catalog_hook = "    invoke-super {p0, p1, p2}, Lcom/vk/core/fragments/FragmentImpl;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V\n"
+          catalog_call = "    invoke-static {p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attachCatalogDiscovery(Landroid/view/View;)V\n"
           catalog = patch_method(
               catalog,
               ".method public final onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",

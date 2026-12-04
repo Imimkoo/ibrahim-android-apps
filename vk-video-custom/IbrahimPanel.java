@@ -51,6 +51,10 @@ public final class IbrahimPanel {
             Collections.synchronizedMap(new WeakHashMap<View, View>());
     private static final Map<View, View> CATALOG_BUTTONS =
             Collections.synchronizedMap(new WeakHashMap<View, View>());
+    private static final Map<View, View> CATALOG_PAGES =
+            Collections.synchronizedMap(new WeakHashMap<View, View>());
+    private static final Map<View, Map<View, Integer>> CATALOG_HIDDEN_VIEWS =
+            Collections.synchronizedMap(new WeakHashMap<View, Map<View, Integer>>());
     private static final Map<Object, Long> STABLE_SINCE =
             Collections.synchronizedMap(new WeakHashMap<Object, Long>());
     private static volatile Context appContext;
@@ -573,7 +577,7 @@ private static void showPanel(final View container) {
         android.webkit.CookieManager cookies = android.webkit.CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         if (android.os.Build.VERSION.SDK_INT >= 21) {
-            android.webkit.CookieManager.setAcceptThirdPartyCookies(web, true);
+            cookies.setAcceptThirdPartyCookies(web, true);
         }
         LinearLayout.LayoutParams webLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);

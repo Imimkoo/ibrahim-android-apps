@@ -178,21 +178,27 @@ jobs:
 
           VIEW_FILE="$(find "$TMP" -path '*/one/video/view/OneVideoPlayerView.smali' -print -quit)"
           LOAD_FILE="$(find "$TMP" -path '*/bt7/a.smali' -print -quit)"
+          CATALOG_FILE="$(find "$TMP" -path '*/com/vk/video/ui/catalog/VideoCatalogFragment.smali' -print -quit)"
           test -n "$VIEW_FILE" || { echo "OneVideoPlayerView class not found in any APK DEX" >&2; exit 1; }
           test -n "$LOAD_FILE" || { echo "OneVideoLoadControl class not found in any APK DEX" >&2; exit 1; }
+          test -n "$CATALOG_FILE" || { echo "VideoCatalogFragment class not found in any APK DEX" >&2; exit 1; }
           VIEW_ROOT="${VIEW_FILE%/one/video/view/OneVideoPlayerView.smali}"
           LOAD_ROOT="${LOAD_FILE%/bt7/a.smali}"
+          CATALOG_ROOT="${CATALOG_FILE%/com/vk/video/ui/catalog/VideoCatalogFragment.smali}"
           VIEW_DEX="${VIEW_ROOT##*/smali-}"
           LOAD_DEX="${LOAD_ROOT##*/smali-}"
+          CATALOG_DEX="${CATALOG_ROOT##*/smali-}"
 
-          python3 - "$VIEW_FILE" "$LOAD_FILE" <<'PY'
+          python3 - "$VIEW_FILE" "$LOAD_FILE" "$CATALOG_FILE" <<'PY'
           from pathlib import Path
           import sys
 
           view_path = Path(sys.argv[1])
           load_path = Path(sys.argv[2])
+          catalog_path = Path(sys.argv[3])
           view = view_path.read_text()
           load = load_path.read_text()
+          catalog = catalog_path.read_text()
 
           def patch_method(source, signature, anchor, insertion, label):
               start = source.find(signature)
@@ -256,9 +262,18 @@ jobs:
               resume_anchor, resume_code, "OneVideoLoadControl.shouldStartPlayback"
           )
 
+          catalog_hook = "    invoke-super {p0, p1, p2}, Lcom/vk/core/fragments/FragmentImpl;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V\\n"
+          catalog_call = "    invoke-static {p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attachCatalogDiscovery(Landroid/view/View;)V\\n"
+          catalog = patch_method(
+              catalog,
+              ".method public final onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",
+              catalog_hook, catalog_hook + catalog_call, "VideoCatalogFragment.onViewCreated"
+          )
+
           view_path.write_text(view)
           load_path.write_text(load)
-          print("Injected the player panel, dynamic 3-second forward buffer target, configurable rebuffer threshold and stability gate.")
+          catalog_path.write_text(catalog)
+          print("Injected the player panel, live buffer controls and Ibrahim discovery entry into the Video catalog home screen.")
           PY
 
           java -jar "$SMALI" assemble "$VIEW_ROOT" -o "$TMP/$VIEW_DEX-patched.dex"
@@ -266,6 +281,9 @@ jobs:
             LOAD_DEX="$VIEW_DEX"
           else
             java -jar "$SMALI" assemble "$LOAD_ROOT" -o "$TMP/$LOAD_DEX-patched.dex"
+          fi
+          if [[ "$CATALOG_ROOT" != "$VIEW_ROOT" && "$CATALOG_ROOT" != "$LOAD_ROOT" ]]; then
+            java -jar "$SMALI" assemble "$CATALOG_ROOT" -o "$TMP/$CATALOG_DEX-patched.dex"
           fi
           javac -source 8 -target 8 -classpath "$ANDROID_JAR" -d "$TMP/classes" ../vk-video-custom/IbrahimPanel.java
           "$BUILDTOOLS/d8" --min-api 28 --lib "$ANDROID_JAR" --output "$TMP/panel-dex" $(find "$TMP/classes" -type f -name '*.class' -print)
@@ -281,6 +299,9 @@ jobs:
           cp "$TMP/$VIEW_DEX-patched.dex" "$TMP/apk-root/$VIEW_DEX.dex"
           if [[ "$LOAD_ROOT" != "$VIEW_ROOT" ]]; then
             cp "$TMP/$LOAD_DEX-patched.dex" "$TMP/apk-root/$LOAD_DEX.dex"
+          fi
+          if [[ "$CATALOG_ROOT" != "$VIEW_ROOT" && "$CATALOG_ROOT" != "$LOAD_ROOT" ]]; then
+            cp "$TMP/$CATALOG_DEX-patched.dex" "$TMP/apk-root/$CATALOG_DEX.dex"
           fi
           cp "$TMP/panel-dex/classes.dex" "$TMP/apk-root/classes15.dex"
           find "$TMP/apk-root/META-INF" -type f \( -iname '*.RSA' -o -iname '*.DSA' -o -iname '*.EC' -o -iname '*.SF' -o -iname 'MANIFEST.MF' \) -delete 2>/dev/null || true
@@ -502,7 +523,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: VK-Video-Morphe-2.0-57448-ARM64-baseline
+          name: VK-Video-Ibrahim-2.0-57448-ARM64-Home-Discovery
           path: |
             vk-video-patches/vk-video-morphe-cloned.apk
             vk-video-patches/patched-apk.sha256

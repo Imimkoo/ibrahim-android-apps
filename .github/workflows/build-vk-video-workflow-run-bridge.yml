@@ -1,4 +1,4 @@
-name: Build VK Video baseline APK and inspect player internals
+name: Build VK Video Ibrahim Home Discovery APK
 
 on:
   workflow_run:

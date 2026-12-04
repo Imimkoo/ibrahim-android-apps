@@ -31,6 +31,7 @@ import android.webkit.WebSettings;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -308,44 +309,354 @@ private static void showPanel(final View container) {
         button.setText("إبراهيم\nبفر أمامي: " + ahead + " ث");
     }
 
-    /** Adds an app-home entry to the VK Video catalog without changing VK's server feed. */
-    public static void attachCatalogDiscovery(View screen) {
+    /**
+     * Adds a real in-flow catalog tab. It is inserted into the existing native tab row
+     * when available; otherwise a full-width tab strip is placed in the fragment layout.
+     */
+    public static void attachCatalogDiscovery(final View screen) {
         if (!(screen instanceof android.view.ViewGroup)) return;
-        FrameLayout host = findCatalogFrame(screen, 0);
-        if (host == null) return;
-        View existing = CATALOG_BUTTONS.get(host);
-        if (existing != null && existing.getParent() == host) return;
+        if (CATALOG_BUTTONS.containsKey(screen)) return;
+        screen.post(new Runnable() {
+            @Override public void run() {
+                if (CATALOG_BUTTONS.containsKey(screen)) return;
+                View nativeTabs = findNativeTabLayout(screen, 0);
+                if (nativeTabs != null && addMaterialTab(screen, nativeTabs)) return;
 
-        final Context context = screen.getContext();
-        TextView button = new TextView(context);
-        button.setText("فهرس الفيديوهات");
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(11f);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7));
-        button.setBackground(roundRect(0xE61A2433, dp(context, 18)));
-        button.setElevation(dp(context, 10));
-        button.setTag("ibrahim_catalog_discovery");
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, dp(context, 38),
-                Gravity.TOP | Gravity.RIGHT);
-        lp.setMargins(0, dp(context, 76), dp(context, 10), 0);
-        host.addView(button, lp);
-        CATALOG_BUTTONS.put(host, button);
-        button.setOnClickListener(v ->
-                openDiscoveryDialog(context, "", "public"));
+                LinearLayout row = findHorizontalTabRow(screen, 0);
+                if (row == null) {
+                    row = new LinearLayout(screen.getContext());
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(screen.getContext(), 12), dp(screen.getContext(), 4),
+                            dp(screen.getContext(), 12), dp(screen.getContext(), 4));
+                    row.setBackgroundColor(0xFF171B22);
+                    android.view.ViewGroup.LayoutParams lp;
+                    if (screen instanceof FrameLayout) {
+                        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT, dp(screen.getContext(), 48),
+                                Gravity.TOP);
+                        lp = fp;
+                    } else if (screen instanceof LinearLayout) {
+                        lp = new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, dp(screen.getContext(), 48));
+                        ((LinearLayout) screen).addView(row, 0, lp);
+                        addCatalogTabChip(screen, row);
+                        return;
+                    } else {
+                        lp = new android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                dp(screen.getContext(), 48));
+                    }
+                    ((android.view.ViewGroup) screen).addView(row, 0, lp);
+                }
+                addCatalogTabChip(screen, row);
+            }
+        });
     }
 
-    private static FrameLayout findCatalogFrame(View view, int depth) {
-        if (view instanceof FrameLayout) return (FrameLayout) view;
-        if (depth >= 4 || !(view instanceof android.view.ViewGroup)) return null;
+    private static View findNativeTabLayout(View view, int depth) {
+        if (view == null || depth > 9) return null;
+        String name = view.getClass().getName();
+        if (name.endsWith(".TabLayout") || name.contains("TabLayout")) return view;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findNativeTabLayout(group.getChildAt(i), depth + 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static boolean addMaterialTab(final View screen, View tabs) {
+        try {
+            Method newTab = tabs.getClass().getMethod("newTab");
+            final Object tab = newTab.invoke(tabs);
+            tab.getClass().getMethod("setText", CharSequence.class)
+                    .invoke(tab, "فهرس الفيديوهات");
+            tab.getClass().getMethod("setTag", Object.class)
+                    .invoke(tab, "ibrahim_video_index");
+            Method addTab = null;
+            for (Method method : tabs.getClass().getMethods()) {
+                if ("addTab".equals(method.getName()) && method.getParameterTypes().length >= 1
+                        && method.getParameterTypes()[0].isAssignableFrom(tab.getClass())) {
+                    addTab = method;
+                    break;
+                }
+            }
+            if (addTab == null) return false;
+            if (addTab.getParameterTypes().length == 1) addTab.invoke(tabs, tab);
+            else addTab.invoke(tabs, tab, true);
+
+            for (Method method : tabs.getClass().getMethods()) {
+                if (!"addOnTabSelectedListener".equals(method.getName())
+                        || method.getParameterTypes().length != 1) continue;
+                final Class<?> listenerType = method.getParameterTypes()[0];
+                Object listener = java.lang.reflect.Proxy.newProxyInstance(
+                        listenerType.getClassLoader(), new Class<?>[] { listenerType },
+                        (proxy, called, args) -> {
+                            if ("onTabSelected".equals(called.getName()) && args != null
+                                    && args.length > 0 && args[0] != null) {
+                                Object selected = args[0];
+                                Object tag = selected.getClass().getMethod("getTag").invoke(selected);
+                                if ("ibrahim_video_index".equals(tag)) showCatalogPage(screen);
+                            }
+                            return null;
+                        });
+                method.invoke(tabs, listener);
+                CATALOG_BUTTONS.put(screen, (View) tabs);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static LinearLayout findHorizontalTabRow(View view, int depth) {
+        if (view == null || depth > 8 || !(view instanceof android.view.ViewGroup)) return null;
+        if (view instanceof LinearLayout) {
+            LinearLayout row = (LinearLayout) view;
+            if (row.getOrientation() == LinearLayout.HORIZONTAL
+                    && row.getChildCount() >= 2 && row.getChildCount() <= 8) {
+                int textChildren = 0;
+                for (int i = 0; i < row.getChildCount(); i++) {
+                    View child = row.getChildAt(i);
+                    if (child instanceof TextView) textChildren++;
+                }
+                int top = row.getTop();
+                int h = row.getHeight();
+                int limit = dp(view.getContext(), 260);
+                if (textChildren >= 2 && (top <= limit || top == 0)
+                        && (h == 0 || h <= dp(view.getContext(), 88))) return row;
+            }
+        }
         android.view.ViewGroup group = (android.view.ViewGroup) view;
         for (int i = 0; i < group.getChildCount(); i++) {
-            FrameLayout found = findCatalogFrame(group.getChildAt(i), depth + 1);
+            LinearLayout found = findHorizontalTabRow(group.getChildAt(i), depth + 1);
             if (found != null) return found;
         }
         return null;
+    }
+
+    private static void addCatalogTabChip(final View screen, LinearLayout row) {
+        final Context context = screen.getContext();
+        TextView tab = new TextView(context);
+        tab.setText("فهرس الفيديوهات");
+        tab.setTextColor(Color.WHITE);
+        tab.setTextSize(12f);
+        tab.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        tab.setGravity(Gravity.CENTER);
+        tab.setSingleLine(true);
+        tab.setPadding(dp(context, 15), 0, dp(context, 15), 0);
+        tab.setMinHeight(dp(context, 38));
+        tab.setBackground(roundRect(0xFFDF303A, dp(context, 19)));
+        tab.setTag("ibrahim_video_index_tab");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 38));
+        lp.setMargins(dp(context, 5), 0, dp(context, 5), 0);
+        row.addView(tab, lp);
+        CATALOG_BUTTONS.put(screen, tab);
+        tab.setOnClickListener(v -> showCatalogPage(screen));
+    }
+
+    private static void showCatalogPage(final View screen) {
+        if (!(screen instanceof android.view.ViewGroup)) return;
+        if (CATALOG_PAGES.containsKey(screen)) {
+            View old = CATALOG_PAGES.get(screen);
+            if (old != null && old.getParent() != null) return;
+        }
+
+        final Context context = screen.getContext();
+        final android.view.ViewGroup host = (android.view.ViewGroup) screen;
+        final Map<View, Integer> hidden = new IdentityHashMap<View, Integer>();
+        for (int i = 0; i < host.getChildCount(); i++) {
+            View child = host.getChildAt(i);
+            hidden.put(child, child.getVisibility());
+            child.setVisibility(View.GONE);
+        }
+        CATALOG_HIDDEN_VIEWS.put(screen, hidden);
+
+        FrameLayout page = new FrameLayout(context);
+        page.setBackgroundColor(0xFF10141B);
+        page.setTag("ibrahim_video_index_full_page");
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        page.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        LinearLayout toolbar = new LinearLayout(context);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(context, 10), dp(context, 7), dp(context, 12), dp(context, 7));
+        toolbar.setBackgroundColor(0xFF171D26);
+        TextView back = text(context, "‹", 30, true);
+        back.setGravity(Gravity.CENTER);
+        back.setPadding(dp(context, 8), 0, dp(context, 8), 0);
+        toolbar.addView(back, new LinearLayout.LayoutParams(dp(context, 42),
+                LinearLayout.LayoutParams.MATCH_PARENT));
+        LinearLayout heading = new LinearLayout(context);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text(context, "فيديوهات", 17, true);
+        TextView subtitle = text(context, "اكتشف وابحث داخل التطبيق", 10, false);
+        subtitle.setTextColor(0xFFB8C4D3);
+        heading.addView(title);
+        heading.addView(subtitle);
+        toolbar.addView(heading, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        content.addView(toolbar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 58)));
+
+        LinearLayout searchRow = new LinearLayout(context);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 6));
+        final EditText query = new EditText(context);
+        query.setSingleLine(true);
+        query.setTextSize(14f);
+        query.setTextColor(Color.WHITE);
+        query.setHintTextColor(0xFF9099A6);
+        query.setHint("ابحث باسم الفيديو أو القناة أو الموضوع");
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        query.setPadding(dp(context, 12), 0, dp(context, 12), 0);
+        query.setBackground(roundRect(0xFF252C37, dp(context, 10)));
+        searchRow.addView(query, new LinearLayout.LayoutParams(0, dp(context, 46), 1f));
+        Button search = discoveryButton(context, "بحث");
+        search.setTextColor(Color.WHITE);
+        search.setBackground(roundRect(0xFFDF303A, dp(context, 10)));
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
+                dp(context, 66), dp(context, 46));
+        searchLp.setMargins(dp(context, 7), 0, 0, 0);
+        searchRow.addView(search, searchLp);
+        content.addView(searchRow);
+
+        LinearLayout sourceRow = new LinearLayout(context);
+        sourceRow.setOrientation(LinearLayout.HORIZONTAL);
+        sourceRow.setPadding(dp(context, 10), dp(context, 2), dp(context, 10), dp(context, 7));
+        TextView allSources = discoveryTab(context, "كل الفيديوهات", true);
+        TextView vkOnly = discoveryTab(context, "فيديوهات VK", false);
+        sourceRow.addView(allSources, new LinearLayout.LayoutParams(0,
+                dp(context, 38), 1f));
+        sourceRow.addView(vkOnly, new LinearLayout.LayoutParams(0,
+                dp(context, 38), 1f));
+        content.addView(sourceRow);
+
+        final TextView sourceStatus = text(context,
+                "نتائج فيديوهات عامة — روابط VK يمكن أن تفتح في مشغّل التطبيق",
+                10, false);
+        sourceStatus.setTextColor(0xFFB8C4D3);
+        sourceStatus.setPadding(dp(context, 14), dp(context, 2), dp(context, 14), dp(context, 5));
+        content.addView(sourceStatus);
+
+        final WebView web = new WebView(context);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        web.setBackgroundColor(0xFF10141B);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleIndexedUrl(context, url);
+            }
+            @Override public boolean shouldOverrideUrlLoading(
+                    WebView view, android.webkit.WebResourceRequest request) {
+                return handleIndexedUrl(context, request == null ? null : request.getUrl().toString());
+            }
+        });
+        android.webkit.CookieManager cookies = android.webkit.CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            android.webkit.CookieManager.setAcceptThirdPartyCookies(web, true);
+        }
+        LinearLayout.LayoutParams webLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        content.addView(web, webLp);
+
+        final String[] activeSource = new String[] { "all" };
+        final Runnable loadSearch = new Runnable() {
+            @Override public void run() {
+                String term = query.getText() == null ? "" : query.getText().toString().trim();
+                if (term.isEmpty()) term = "فيديوهات رائجة";
+                rememberDiscoveryQuery(context, term);
+                String scoped = "vk".equals(activeSource[0])
+                        ? "site:vkvideo.ru OR site:vk.com/video " + term : term;
+                sourceStatus.setText("المصدر: " + ("vk".equals(activeSource[0])
+                        ? "فهرس فيديوهات VK العامة" : "بحث فيديوهات عام")
+                        + " · افتح أي نتيجة متاحة من بطاقتها");
+                web.loadUrl("https://yandex.com/video/search?text=" + Uri.encode(scoped));
+            }
+        };
+        search.setOnClickListener(v -> loadSearch.run());
+        query.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                loadSearch.run();
+                return true;
+            }
+            return false;
+        });
+        allSources.setOnClickListener(v -> {
+            activeSource[0] = "all";
+            allSources.setBackground(roundRect(0xFFDF303A, dp(context, 9)));
+            vkOnly.setBackground(roundRect(0xFF252C37, dp(context, 9)));
+            loadSearch.run();
+        });
+        vkOnly.setOnClickListener(v -> {
+            activeSource[0] = "vk";
+            vkOnly.setBackground(roundRect(0xFFDF303A, dp(context, 9)));
+            allSources.setBackground(roundRect(0xFF252C37, dp(context, 9)));
+            loadSearch.run();
+        });
+
+        back.setOnClickListener(v -> {
+            if (web.canGoBack()) web.goBack();
+            else closeCatalogPage(screen, page, web);
+        });
+
+        android.view.ViewGroup.LayoutParams pageLp;
+        if (host instanceof LinearLayout) {
+            LinearLayout.LayoutParams linear = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+            pageLp = linear;
+        } else {
+            pageLp = new android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        host.addView(page, pageLp);
+        CATALOG_PAGES.put(screen, page);
+        loadSearch.run();
+    }
+
+    private static TextView discoveryTab(Context context, String label, boolean selected) {
+        TextView tab = text(context, label, 12, true);
+        tab.setGravity(Gravity.CENTER);
+        tab.setTextColor(Color.WHITE);
+        tab.setBackground(roundRect(selected ? 0xFFDF303A : 0xFF252C37, dp(context, 9)));
+        return tab;
+    }
+
+    private static void closeCatalogPage(View screen, View page, WebView web) {
+        try { web.stopLoading(); web.setWebViewClient(null); web.destroy(); }
+        catch (Throwable ignored) {}
+        android.view.ViewParent parent = page.getParent();
+        if (parent instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) parent).removeView(page);
+        }
+        CATALOG_PAGES.remove(screen);
+        Map<View, Integer> hidden = CATALOG_HIDDEN_VIEWS.remove(screen);
+        if (hidden != null) {
+            for (Map.Entry<View, Integer> entry : hidden.entrySet()) {
+                View child = entry.getKey();
+                if (child != null) child.setVisibility(entry.getValue());
+            }
+        }
     }
 
     private static void showVkSearch(Context context, String rawQuery, String title) {

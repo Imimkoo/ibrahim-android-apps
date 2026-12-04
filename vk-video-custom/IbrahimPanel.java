@@ -53,7 +53,6 @@ public final class IbrahimPanel {
     private static final Map<Object, Long> STABLE_SINCE =
             Collections.synchronizedMap(new WeakHashMap<Object, Long>());
     private static volatile Context appContext;
-    private static volatile boolean discoveryLifecycleInstalled;
 
     private IbrahimPanel() {}
 
@@ -62,11 +61,6 @@ public final class IbrahimPanel {
         PLAYERS.put(container, player);
         final Context context = container.getContext();
         appContext = context.getApplicationContext();
-        installDiscoveryLifecycle(context);
-        final View activityRoot = container.getRootView();
-        if (activityRoot != null) {
-            activityRoot.post(() -> attachCatalogDiscovery(activityRoot));
-        }
         View existing = BUTTONS.get(container);
         if (existing != null && existing.getParent() == container) return;
 
@@ -177,24 +171,32 @@ private static void showPanel(final View container) {
         SharedPreferences p = prefs(context);
         final TextView targetValue = text(context, "", 12, true);
         final TextView resumeValue = text(context, "", 12, true);
+        final TextView stabilityValue = text(context, "", 12, true);
         final SeekBar targetBar = new SeekBar(context);
         final SeekBar resumeBar = new SeekBar(context);
+        final SeekBar stabilityBar = new SeekBar(context);
         targetBar.setMax(59);
         resumeBar.setMax(59);
+        stabilityBar.setMax(20);
         targetBar.setProgress(Math.max(0, Math.min(59, getTargetMs(context) / 500 - 1)));
         resumeBar.setMax(targetBar.getProgress());
         resumeBar.setProgress(Math.max(0, Math.min(targetBar.getProgress(),
                 getResumeMs(context) / 500 - 1)));
+        stabilityBar.setProgress(Math.max(0, Math.min(20, getStabilityMs(context) / 500)));
 
         addBufferSlider(context, root, "البفر الأمامي", targetValue, targetBar);
         addBufferSlider(context, root, "بفر الاستئناف", resumeValue, resumeBar);
+        addBufferSlider(context, root, "مدة الثبات الاختيارية (صفر = إيقاف)", stabilityValue, stabilityBar);
 
         final Runnable updateLabels = new Runnable() {
             @Override public void run() {
                 int targetMs = (targetBar.getProgress() + 1) * 500;
                 int resumeMs = (resumeBar.getProgress() + 1) * 500;
+                int stabilityMs = stabilityBar.getProgress() * 500;
                 targetValue.setText(String.format(Locale.US, "%.1f ثانية", targetMs / 1000f));
                 resumeValue.setText(String.format(Locale.US, "%.1f ثانية", resumeMs / 1000f));
+                stabilityValue.setText(stabilityMs == 0 ? "متوقف" :
+                        String.format(Locale.US, "%.1f ثانية", stabilityMs / 1000f));
             }
         };
         updateLabels.run();
@@ -220,9 +222,15 @@ private static void showPanel(final View container) {
             @Override public void onStartTrackingTouch(SeekBar bar) {}
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
+        stabilityBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                prefs(context).edit().putInt("stability_ms", progress * 500).apply();
+                updateLabels.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
 
-        addDivider(context, root);
-        addDiscoveryControls(context, root, player);
         addDivider(context, root);
         TextView infoHeading = text(context, "معلومات الفيديو الحالي", 13, true);
         root.addView(infoHeading);
@@ -300,43 +308,17 @@ private static void showPanel(final View container) {
         button.setText("إبراهيم\nبفر أمامي: " + ahead + " ث");
     }
 
-    private static void installDiscoveryLifecycle(Context context) {
-        if (discoveryLifecycleInstalled) return;
-        final Context application = context.getApplicationContext();
-        if (!(application instanceof android.app.Application)) return;
-        synchronized (IbrahimPanel.class) {
-            if (discoveryLifecycleInstalled) return;
-            ((android.app.Application) application).registerActivityLifecycleCallbacks(
-                    new android.app.Application.ActivityLifecycleCallbacks() {
-                private void attach(android.app.Activity activity) {
-                    if (activity == null || activity.isFinishing() || activity.getWindow() == null) return;
-                    final View decor = activity.getWindow().getDecorView();
-                    if (decor != null) decor.post(() -> attachCatalogDiscovery(decor));
-                }
-                @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) { attach(a); }
-                @Override public void onActivityStarted(android.app.Activity a) {}
-                @Override public void onActivityResumed(android.app.Activity a) { attach(a); }
-                @Override public void onActivityPaused(android.app.Activity a) {}
-                @Override public void onActivityStopped(android.app.Activity a) {}
-                @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) {}
-                @Override public void onActivityDestroyed(android.app.Activity a) {}
-            });
-            discoveryLifecycleInstalled = true;
-        }
-    }
-
     /** Adds an app-home entry to the VK Video catalog without changing VK's server feed. */
     public static void attachCatalogDiscovery(View screen) {
         if (!(screen instanceof android.view.ViewGroup)) return;
-        View appRoot = screen.getRootView();
-        FrameLayout host = findCatalogFrame(appRoot == null ? screen : appRoot, 0);
+        FrameLayout host = findCatalogFrame(screen, 0);
         if (host == null) return;
         View existing = CATALOG_BUTTONS.get(host);
         if (existing != null && existing.getParent() == host) return;
 
         final Context context = screen.getContext();
         TextView button = new TextView(context);
-        button.setText("إبراهيم | اكتشاف");
+        button.setText("فهرس الفيديوهات");
         button.setTextColor(Color.WHITE);
         button.setTextSize(11f);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -352,7 +334,7 @@ private static void showPanel(final View container) {
         host.addView(button, lp);
         CATALOG_BUTTONS.put(host, button);
         button.setOnClickListener(v ->
-                openDiscoveryDialog(context, "popular videos", "public"));
+                openDiscoveryDialog(context, "", "public"));
     }
 
     private static FrameLayout findCatalogFrame(View view, int depth) {
@@ -370,79 +352,6 @@ private static void showPanel(final View container) {
         openDiscoveryDialog(context, rawQuery, "vk");
     }
 
-    private static void addDiscoveryControls(final Context context, LinearLayout root,
-                                             final Object player) {
-        TextView heading = text(context, "البحث والتوصيات", 13, true);
-        root.addView(heading);
-        TextView hint = text(context,
-                "بحث VK الأصلي + فهرس فيديوهات عام من الويب", 10, false);
-        hint.setTextColor(0xFFB8C4D3);
-        root.addView(hint);
-
-        final EditText query = new EditText(context);
-        query.setSingleLine(true);
-        query.setTextSize(14f);
-        query.setTextColor(Color.WHITE);
-        query.setHintTextColor(0xFF9BA9B9);
-        query.setHint("اسم فيديو أو موضوع للبحث");
-        query.setPadding(dp(context, 10), dp(context, 4), dp(context, 10), dp(context, 4));
-        query.setBackground(roundRect(0xFF202D3F, dp(context, 8)));
-        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        root.addView(query, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 46)));
-
-        LinearLayout searchRow = new LinearLayout(context);
-        searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        Button vkButton = discoveryButton(context, "بحث VK");
-        Button indexButton = discoveryButton(context, "الفهرس العام");
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0,
-                dp(context, 42), 1f);
-        half.setMargins(dp(context, 2), dp(context, 3), dp(context, 2), dp(context, 3));
-        searchRow.addView(vkButton, half);
-        searchRow.addView(indexButton, new LinearLayout.LayoutParams(0,
-                dp(context, 42), 1f));
-        root.addView(searchRow);
-
-        Button relatedButton = discoveryButton(context, "فيديوهات مشابهة للفيديو الحالي");
-        root.addView(relatedButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 42)));
-
-        vkButton.setOnClickListener(v -> {
-            String q = query.getText() == null ? "" : query.getText().toString();
-            openDiscoveryDialog(context, q, "vk");
-        });
-        indexButton.setOnClickListener(v -> {
-            String q = query.getText() == null ? "" : query.getText().toString();
-            openDiscoveryDialog(context, q, "public");
-        });
-        relatedButton.setOnClickListener(v -> {
-            final String fallback = query.getText() == null
-                    ? "" : query.getText().toString().trim();
-            postToPlayer(player, () -> {
-                String currentTitle = extractVideoTitle(player);
-                final String discoveryQuery = currentTitle == null || currentTitle.trim().isEmpty()
-                        ? fallback : currentTitle.trim();
-                new Handler(Looper.getMainLooper()).post(() -> {
-                    if (discoveryQuery.isEmpty()) {
-                        Toast.makeText(context,
-                                "تعذر قراءة عنوان الفيديو الحالي؛ اكتب موضوعًا للبحث أولًا",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    openDiscoveryDialog(context, discoveryQuery, "public");
-                });
-            });
-        });
-        query.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
-                openDiscoveryDialog(context, query.getText().toString(), "public");
-                return true;
-            }
-            return false;
-        });
-    }
-
     private static Button discoveryButton(Context context, String label) {
         Button button = new Button(context);
         button.setText(label);
@@ -454,10 +363,6 @@ private static void showPanel(final View container) {
     private static void openDiscoveryDialog(final Context context, String rawQuery,
                                             String initialSource) {
         final String initial = rawQuery == null ? "" : rawQuery.trim();
-        if (initial.isEmpty()) {
-            Toast.makeText(context, "اكتب كلمة للبحث أولًا", Toast.LENGTH_SHORT).show();
-            return;
-        }
 
         final LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -468,7 +373,7 @@ private static void showPanel(final View container) {
         query.setSingleLine(true);
         query.setText(initial);
         query.setTextSize(14f);
-        query.setHint("اسم فيديو أو موضوع");
+        query.setHint("ابحث عن فيديو داخل فهرس VK العام");
         query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         root.addView(query, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 48)));
@@ -493,12 +398,11 @@ private static void showPanel(final View container) {
         web.setBackgroundColor(Color.BLACK);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url == null) return true;
-                if (url.startsWith("https://") || url.startsWith("http://")) return false;
-                try {
-                    context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Throwable ignored) {}
-                return true;
+                return handleIndexedUrl(context, url);
+            }
+            @Override public boolean shouldOverrideUrlLoading(
+                    WebView view, android.webkit.WebResourceRequest request) {
+                return handleIndexedUrl(context, request == null ? null : request.getUrl().toString());
             }
         });
         android.webkit.CookieManager cookies = android.webkit.CookieManager.getInstance();
@@ -510,7 +414,7 @@ private static void showPanel(final View container) {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         final AlertDialog dialog = new AlertDialog.Builder(context)
-                .setTitle("اكتشاف الفيديوهات")
+                .setTitle("فهرس الفيديوهات داخل VK")
                 .setView(root)
                 .setNegativeButton("إغلاق", null)
                 .create();
@@ -529,8 +433,9 @@ private static void showPanel(final View container) {
                 sourceLabel.setText("المصدر: بحث VK Video الأصلي · نتائج VK فقط");
                 url = "https://vkvideo.ru/?q=" + Uri.encode(q);
             } else {
-                sourceLabel.setText("المصدر: فهرس Yandex Video العام · صفحات فيديو عامة مفهرسة");
-                url = "https://yandex.com/video/search?text=" + Uri.encode(q);
+                sourceLabel.setText("المصدر: فهرس فيديوهات عام داخل التطبيق · روابط VK تفتح في مشغّل VK");
+                String scopedQuery = "site:vkvideo.ru OR site:vk.com/video " + q;
+                url = "https://yandex.com/video/search?text=" + Uri.encode(scopedQuery);
             }
             web.loadUrl(url);
         };
@@ -590,7 +495,44 @@ private static void showPanel(final View container) {
             dialog.getWindow().setLayout(width, height);
         }
         activeSource[0] = "vk".equals(initialSource) ? "vk" : "public";
-        loader[0].run();
+        if (!initial.isEmpty()) loader[0].run();
+    }
+
+    private static boolean handleIndexedUrl(Context context, String rawUrl) {
+        if (rawUrl == null) return true;
+        Uri uri;
+        try { uri = Uri.parse(rawUrl); }
+        catch (Throwable ignored) { return true; }
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            return true;
+        }
+
+        String host = uri.getHost();
+        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+        if (host == null) return false;
+        String normalizedHost = host.toLowerCase(Locale.ROOT);
+        boolean vkHost = normalizedHost.equals("vk.com") || normalizedHost.endsWith(".vk.com")
+                || normalizedHost.equals("vkvideo.ru") || normalizedHost.endsWith(".vkvideo.ru");
+        String fullUrl = rawUrl.toLowerCase(Locale.ROOT);
+        boolean videoUrl = path.startsWith("/video") || path.startsWith("/clip")
+                || path.contains("video_ext.php") || fullUrl.contains("video-")
+                || fullUrl.contains("clip-") || fullUrl.contains("z=video");
+        if (vkHost && videoUrl) {
+            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+            intent.setPackage(context.getPackageName());
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            try {
+                context.startActivity(intent);
+                return true;
+            } catch (Throwable ignored) {
+                Toast.makeText(context,
+                        "الرابط لم يُفتح كمقطع داخل مشغّل VK؛ سيظل داخل نافذة الفهرس",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+        // All ordinary web pages stay inside this embedded WebView. No external browser is launched.
+        return false;
     }
 
     private static void rememberDiscoveryQuery(Context context, String query) {

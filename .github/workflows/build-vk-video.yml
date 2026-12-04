@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 jobs:
@@ -191,7 +191,7 @@ jobs:
                           a = first_attr + i * attr_size
                           name_idx = struct.unpack_from("<I", manifest, a + 4)[0]
                           if strings.get(name_idx) == "versionCode":
-                              struct.pack_into("<I", manifest, a + 16, 57450)
+                              struct.pack_into("<I", manifest, a + 16, 57451)
                               changed += 1
                   off += size
               if changed != 1:
@@ -201,9 +201,9 @@ jobs:
                       data = bytes(manifest) if info.filename == "AndroidManifest.xml" else src.read(info.filename)
                       dst.writestr(info, data)
           os.replace(tmp, apk)
-          print("Updated clone versionCode to 57450.")
+          print("Updated clone versionCode to 57451.")
           PY
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging vk-video-morphe-cloned.apk | grep -q "versionCode='57450' versionName='2.0'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging vk-video-morphe-cloned.apk | grep -q "versionCode='57451' versionName='2.0'"
       - name: Integrate Ibrahim panel and real Media3 buffer controls
         working-directory: vk-video-patches
         shell: bash
@@ -399,7 +399,7 @@ jobs:
             exit 1
           }
           "$BUILDTOOLS/aapt" dump badging "$APK" | head -n 2 | tee ibrahim-package-check.txt
-          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57450' versionName='2.0'" ibrahim-package-check.txt
+          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57451' versionName='2.0'" ibrahim-package-check.txt
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/[^ ]+\.so' > ibrahim-arm64-libs.txt
           test -s ibrahim-arm64-libs.txt
           sha256sum "$APK" | tee ibrahim-apk.sha256
@@ -407,7 +407,7 @@ jobs:
             echo "Ibrahim player panel: injected into OneVideoPlayerView.setPlayer"
             echo "Real OneVideoLoadControl: dynamic target/resume/stability policy injected"
             echo "Initial target: 3000 ms; initial resume: 2000 ms; stability: optional"
-            echo "Package: com.vk.vkvideo.morphe; Version: 2.0 (57450)"
+            echo "Package: com.vk.vkvideo.morphe; Version: 2.0 (57451)"
             echo "ABI: arm64-v8a"
             echo "Archive, signature, zip alignment and package: verified"
           } | tee IBRAHIM-APK-VALIDATION.txt
@@ -539,7 +539,7 @@ jobs:
           test -s "$APK"
           unzip -tq "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | head -n 2 | tee patched-package.txt
-          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57450' versionName='2.0'" patched-package.txt
+          grep -q "package: name='com.vk.vkvideo.morphe' versionCode='57451' versionName='2.0'" patched-package.txt
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/[^ ]+\.so' > arm64-native-libs.txt
           test -s arm64-native-libs.txt
           grep -q 'lib/arm64-v8a/libvkcore.so' arm64-native-libs.txt
@@ -549,7 +549,7 @@ jobs:
           sha256sum "$APK" | tee patched-apk.sha256
           {
             echo "Package: com.vk.vkvideo.morphe"
-            echo "Version: 2.0 (57450)"
+            echo "Version: 2.0 (57451)"
             echo "Required ABI: arm64-v8a"
             echo "Arm64 native library count: $(wc -l < arm64-native-libs.txt)"
             echo "Archive: valid"
@@ -561,7 +561,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: VK-Video-Morphe-2.0-57450-ARM64-update
+          name: VK-Video-Morphe-2.0-57451-ARM64-update
           path: |
             vk-video-patches/vk-video-morphe-cloned.apk
             vk-video-patches/patched-apk.sha256

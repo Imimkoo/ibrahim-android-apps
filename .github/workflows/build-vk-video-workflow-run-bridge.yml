@@ -7,7 +7,7 @@ on:
     types:
       - completed
     branches:
-      - vk-video-red-2.0-work
+      - main
 
 permissions:
   contents: read

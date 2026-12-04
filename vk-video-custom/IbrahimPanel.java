@@ -53,6 +53,7 @@ public final class IbrahimPanel {
     private static final Map<Object, Long> STABLE_SINCE =
             Collections.synchronizedMap(new WeakHashMap<Object, Long>());
     private static volatile Context appContext;
+    private static volatile boolean discoveryLifecycleInstalled;
 
     private IbrahimPanel() {}
 
@@ -61,6 +62,11 @@ public final class IbrahimPanel {
         PLAYERS.put(container, player);
         final Context context = container.getContext();
         appContext = context.getApplicationContext();
+        installDiscoveryLifecycle(context);
+        final View activityRoot = container.getRootView();
+        if (activityRoot != null) {
+            activityRoot.post(() -> attachCatalogDiscovery(activityRoot));
+        }
         View existing = BUTTONS.get(container);
         if (existing != null && existing.getParent() == container) return;
 
@@ -292,6 +298,31 @@ private static void showPanel(final View container) {
             ahead = seconds(Math.max(0L, buffered - position));
         } catch (Throwable ignored) {}
         button.setText("إبراهيم\nبفر أمامي: " + ahead + " ث");
+    }
+
+    private static void installDiscoveryLifecycle(Context context) {
+        if (discoveryLifecycleInstalled) return;
+        final Context application = context.getApplicationContext();
+        if (!(application instanceof android.app.Application)) return;
+        synchronized (IbrahimPanel.class) {
+            if (discoveryLifecycleInstalled) return;
+            ((android.app.Application) application).registerActivityLifecycleCallbacks(
+                    new android.app.Application.ActivityLifecycleCallbacks() {
+                private void attach(android.app.Activity activity) {
+                    if (activity == null || activity.isFinishing() || activity.getWindow() == null) return;
+                    final View decor = activity.getWindow().getDecorView();
+                    if (decor != null) decor.post(() -> attachCatalogDiscovery(decor));
+                }
+                @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) { attach(a); }
+                @Override public void onActivityStarted(android.app.Activity a) {}
+                @Override public void onActivityResumed(android.app.Activity a) { attach(a); }
+                @Override public void onActivityPaused(android.app.Activity a) {}
+                @Override public void onActivityStopped(android.app.Activity a) {}
+                @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) {}
+                @Override public void onActivityDestroyed(android.app.Activity a) {}
+            });
+            discoveryLifecycleInstalled = true;
+        }
     }
 
     /** Adds an app-home entry to the VK Video catalog without changing VK's server feed. */

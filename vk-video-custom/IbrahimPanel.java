@@ -470,6 +470,29 @@ private static void showPanel(final View container) {
         providerRow.addView(publicProvider, new LinearLayout.LayoutParams(0,
                 dp(context, 42), 1f));
         root.addView(providerRow, 1);
+
+        LinearLayout filterRow = new LinearLayout(context);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button adultSettings = discoveryButton(context, "إعدادات ظهور 18+");
+        Button backToResults = discoveryButton(context, "العودة للنتائج");
+        filterRow.addView(adultSettings, new LinearLayout.LayoutParams(0,
+                dp(context, 42), 1f));
+        filterRow.addView(backToResults, new LinearLayout.LayoutParams(0,
+                dp(context, 42), 1f));
+        root.addView(filterRow);
+
+        adultSettings.setOnClickListener(v -> {
+            sourceLabel.setText("إعدادات Yandex: اختر No filter ثم اضغط Save. سيظل تسجيل الدخول وقيود العمر والمنطقة لدى المصدر سارية.");
+            web.loadUrl("https://yandex.com/tune/search");
+        });
+        backToResults.setOnClickListener(v -> {
+            if (web.canGoBack()) {
+                web.goBack();
+            } else {
+                loader[0].run();
+            }
+        });
+
         vkProvider.setOnClickListener(v -> { activeSource[0] = "vk"; loader[0].run(); });
         publicProvider.setOnClickListener(v -> { activeSource[0] = "public"; loader[0].run(); });
         query.setOnEditorActionListener((v, actionId, event) -> {

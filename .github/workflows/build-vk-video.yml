@@ -321,9 +321,18 @@ jobs:
               resume_anchor, resume_code, "OneVideoLoadControl.shouldStartPlayback"
           )
 
+          catalog_hook = "    invoke-super {p0, p1, p2}, Lcom/vk/core/fragments/FragmentImpl;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V\\n"
+          catalog_call = "    invoke-static {p1}, Lcom/ibrahim/vkvideo/IbrahimPanel;->attachCatalogDiscovery(Landroid/view/View;)V\\n"
+          catalog = patch_method(
+              catalog,
+              ".method public final onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",
+              catalog_hook, catalog_hook + catalog_call, "VideoCatalogFragment.onViewCreated"
+          )
+
           view_path.write_text(view)
           load_path.write_text(load)
-          print("Injected the player panel, dynamic 3-second forward buffer target, configurable rebuffer threshold and stability gate.")
+          catalog_path.write_text(catalog)
+          print("Injected buffer controls into the player and the separate in-app index into the VK Video catalog.")
           PY
 
           java -jar "$SMALI" assemble "$VIEW_ROOT" -o "$TMP/$VIEW_DEX-patched.dex"
@@ -331,6 +340,9 @@ jobs:
             LOAD_DEX="$VIEW_DEX"
           else
             java -jar "$SMALI" assemble "$LOAD_ROOT" -o "$TMP/$LOAD_DEX-patched.dex"
+          fi
+          if [[ "$CATALOG_ROOT" != "$VIEW_ROOT" && "$CATALOG_ROOT" != "$LOAD_ROOT" ]]; then
+            java -jar "$SMALI" assemble "$CATALOG_ROOT" -o "$TMP/$CATALOG_DEX-patched.dex"
           fi
           javac -source 8 -target 8 -classpath "$ANDROID_JAR" -d "$TMP/classes" ../vk-video-custom/IbrahimPanel.java
           "$BUILDTOOLS/d8" --min-api 28 --lib "$ANDROID_JAR" --output "$TMP/panel-dex" $(find "$TMP/classes" -type f -name '*.class' -print)
@@ -346,6 +358,9 @@ jobs:
           cp "$TMP/$VIEW_DEX-patched.dex" "$TMP/apk-root/$VIEW_DEX.dex"
           if [[ "$LOAD_ROOT" != "$VIEW_ROOT" ]]; then
             cp "$TMP/$LOAD_DEX-patched.dex" "$TMP/apk-root/$LOAD_DEX.dex"
+          fi
+          if [[ "$CATALOG_ROOT" != "$VIEW_ROOT" && "$CATALOG_ROOT" != "$LOAD_ROOT" ]]; then
+            cp "$TMP/$CATALOG_DEX-patched.dex" "$TMP/apk-root/$CATALOG_DEX.dex"
           fi
           cp "$TMP/panel-dex/classes.dex" "$TMP/apk-root/classes15.dex"
           find "$TMP/apk-root/META-INF" -type f \( -iname '*.RSA' -o -iname '*.DSA' -o -iname '*.EC' -o -iname '*.SF' -o -iname 'MANIFEST.MF' \) -delete 2>/dev/null || true
@@ -410,131 +425,16 @@ jobs:
           test -s ibrahim-arm64-libs.txt
           sha256sum "$APK" | tee ibrahim-apk.sha256
           {
-            echo "Ibrahim player panel: injected into OneVideoPlayerView.setPlayer"
+            echo "Ibrahim menu: buffer target, resume threshold, optional stability and playback status"
+            echo "Video index: separate in-app catalog entry, outside the Ibrahim buffer menu"
+            echo "VK video links: same-package routing only; no external browser launch"
+            echo "Catalog hook: VideoCatalogFragment.onViewCreated"
             echo "Real OneVideoLoadControl: dynamic target/resume/stability policy injected"
             echo "Initial target: 3000 ms; initial resume: 2000 ms; stability: optional"
             echo "Package: com.vk.vkvideo.morphe; Version: 2.0 (57451)"
             echo "ABI: arm64-v8a"
             echo "Archive, signature, zip alignment and package: verified"
           } | tee IBRAHIM-APK-VALIDATION.txt
-
-      - name: Disassemble DEX into Smali for player and recommendation analysis
-        if: success()
-        working-directory: vk-video-patches
-        shell: bash
-        run: |
-          set -euo pipefail
-          ANALYSIS="player-analysis"
-          mkdir -p "$ANALYSIS/smali" "$ANALYSIS/selected" "$RUNNER_TEMP/vk-dex"
-          BAKSMALI="$RUNNER_TEMP/baksmali-3.0.10-fat-release.jar"
-          curl --fail --location --retry 3 --connect-timeout 30 --output "$BAKSMALI" \
-            "https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar"
-          echo "37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  $BAKSMALI" | sha256sum --check -
-          echo "baksmali=3.0.10" > "$ANALYSIS/tool-version.txt"
-          printf "%s\\n" classes3.dex classes4.dex classes6.dex classes7.dex > "$ANALYSIS/dex-list.txt"
-          while IFS= read -r entry; do unzip -Z1 VK_Video_merged.apk | grep -Fxq "$entry" || { echo "Required analysis DEX missing: $entry"; exit 1; }; done < "$ANALYSIS/dex-list.txt"
-          while IFS= read -r entry; do
-            dex_name="${entry%.dex}"
-            dex_file="$RUNNER_TEMP/vk-dex/$entry"
-            output_dir="$ANALYSIS/smali/$dex_name"
-            unzip -p VK_Video_merged.apk "$entry" > "$dex_file"
-            mkdir -p "$output_dir"
-            if java -Xmx4g -jar "$BAKSMALI" disassemble -o "$output_dir" "$dex_file" > "$ANALYSIS/$dex_name.log" 2>&1; then
-              echo "OK $entry" >> "$ANALYSIS/disassembly-status.txt"
-            else
-              echo "FAILED $entry" >> "$ANALYSIS/disassembly-status.txt"
-            fi
-          done < "$ANALYSIS/dex-list.txt"
-          if grep -q '^FAILED ' "$ANALYSIS/disassembly-status.txt"; then
-            echo "One or more required DEX files failed to disassemble:" >&2
-            cat "$ANALYSIS/disassembly-status.txt" >&2
-            exit 1
-          fi
-          while IFS= read -r entry; do
-            dex_dir="$ANALYSIS/smali/${entry%.dex}"
-            smali_file="$(find "$dex_dir" -type f -name '*.smali' -print -quit)"
-            if [[ -z "$smali_file" ]]; then
-              echo "No Smali output found for required DEX: $entry" >&2
-              exit 1
-            fi
-          done < "$ANALYSIS/dex-list.txt"
-          python3 - <<'PY'
-          from pathlib import Path
-          import re, shutil
-          root = Path("player-analysis/smali")
-          out = Path("player-analysis/selected")
-          patterns = {
-              "buffer": re.compile(r"bufferForPlayback|bufferedDuration|bufferedPosition|getBufferedPosition|getBufferedPercentage|LoadControl|DefaultLoadControl|OneVideoPlayer", re.I),
-              "recommendations": re.compile(r"RelatedVideos|relatedVideos|VideoRecommendations|recommendation|video_catalog|similar.?video|suggested.?video", re.I),
-              "search": re.compile(r"VideoSearch|SearchSuggest|search.?suggest|suggestion|related.?query|search.?recommend", re.I),
-              "codec": re.compile(r"MediaCodecList|MediaCodecInfo|MediaCodec|sampleMimeType|video/av01|av01|vp09|avc1|video/x-vnd.on2.vp9|TrackSelector|RendererCapabilities|decoder", re.I),
-          }
-          rows = []
-          for path in root.rglob("*.smali"):
-              try:
-                  data = path.read_text(errors="ignore")
-              except OSError:
-                  continue
-              categories = [name for name, pattern in patterns.items() if pattern.search(data)]
-              if categories:
-                  score = sum(len(pattern.findall(data)) for name, pattern in patterns.items() if name in categories)
-                  rows.append((score, path, categories))
-          rows.sort(key=lambda row: (-row[0], str(row[1])))
-          index_lines = ["score\tareas\tclass\tbytes"]
-          for score, path, categories in rows:
-              index_lines.append(str(score) + "\t" + ",".join(categories) + "\t" + str(path) + "\t" + str(path.stat().st_size))
-          Path("player-analysis/candidate-index.tsv").write_text("\n".join(index_lines))
-          copied = 0
-          total = 0
-          priority_prefixes = (
-              "bt7/", "androidx/media3/exoplayer/", "one/video/player/",
-              "one/video/exo/", "ls7/", "com/vk/libvideo/autoplay/",
-              "one/video/view/",
-          )
-          def priority(row):
-              relative = str(row[1].relative_to(root))
-              return 0 if relative.startswith(priority_prefixes) else 1
-          ordered_rows = sorted(rows, key=lambda row: (priority(row), -row[0], str(row[1])))
-          for score, path, categories in ordered_rows:
-              size = path.stat().st_size
-              if copied >= 2500 or total + size > 64 * 1024 * 1024:
-                  continue
-              target = out / path.relative_to(root)
-              target.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copy2(path, target)
-              copied += 1
-              total += size
-          dex_list = Path("player-analysis/dex-list.txt").read_text().splitlines()
-          status_path = Path("player-analysis/disassembly-status.txt")
-          status = status_path.read_text() if status_path.exists() else "missing"
-          summary_lines = [
-              "DEX files: " + str(len(dex_list)),
-              "Disassembly status:",
-              status,
-              "Candidate classes: " + str(len(rows)),
-              "Copied classes: " + str(copied),
-              "Copied bytes: " + str(total),
-              "Buffer candidates: " + str(sum(1 for row in rows if "buffer" in row[2])),
-              "Recommendation candidates: " + str(sum(1 for row in rows if "recommendations" in row[2])),
-              "Search candidates: " + str(sum(1 for row in rows if "search" in row[2])),
-              "Codec candidates: " + str(sum(1 for row in rows if "codec" in row[2])),
-          ]
-          summary = "\n".join(summary_lines) + "\n"
-          Path("player-analysis/analysis-summary.txt").write_text(summary)
-          print(summary)
-          if not any(root.rglob("*.smali")):
-              raise SystemExit("No Smali files were generated; diagnostic analysis is incomplete.")
-          PY
-          rm -rf "$ANALYSIS/smali" "$RUNNER_TEMP/vk-dex"
-
-      - name: Upload player and recommendation analysis
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: VK-Video-2.0-player-smali-analysis-${{ github.run_id }}
-          path: vk-video-patches/player-analysis
-          if-no-files-found: warn
-          retention-days: 14
 
       - name: Verify APK package, ABI, archive, signature and alignment
         working-directory: vk-video-patches
@@ -563,33 +463,24 @@ jobs:
             echo "Zip alignment: valid"
           } | tee APK-VALIDATION.txt
 
-      - name: Upload patched APK
+      - name: Publish verified APK as a GitHub Release asset
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: softprops/action-gh-release@v2
         with:
-          name: VK-Video-Morphe-2.0-57451-ARM64-update
-          path: |
+          tag_name: vk-video-ibrahim-2.0-${{ github.run_id }}
+          name: VK Video Ibrahim 2.0 — In-app video index #${{ github.run_number }}
+          body: |
+            Verified ARM64 update APK.
+            Ibrahim remains a buffer-control panel only.
+            Video discovery is a separate in-app catalog entry.
+            VK video links are routed to this app package; no external browser is launched.
+          files: |
             vk-video-patches/vk-video-morphe-cloned.apk
-            vk-video-patches/patched-apk.sha256
-            vk-video-patches/APK-VALIDATION.txt
-            vk-video-patches/arm64-native-libs.txt
-            vk-video-patches/patched-package.txt
-            vk-video-patches/signature-check.txt
-          if-no-files-found: error
-          retention-days: 30
+            vk-video-patches/ibrahim-apk.sha256
+            vk-video-patches/IBRAHIM-APK-VALIDATION.txt
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: VK-Video-2.0-build-diagnostics-${{ github.run_id }}
-          path: |
-            vk-video-patches/build-vk-video.log
-            vk-video-patches/original-package.txt
-            vk-video-patches/original-xapk.sha256
-            vk-video-patches/APK-VALIDATION.txt
-            vk-video-patches/arm64-native-libs.txt
-          if-no-files-found: ignore
-          retention-days: 14
 
 # Rebuild after fixing IbrahimPanel Java compilation.

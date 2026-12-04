@@ -48,6 +48,8 @@ public final class IbrahimPanel {
             Collections.synchronizedMap(new WeakHashMap<View, Object>());
     private static final Map<View, View> BUTTONS =
             Collections.synchronizedMap(new WeakHashMap<View, View>());
+    private static final Map<View, View> CATALOG_BUTTONS =
+            Collections.synchronizedMap(new WeakHashMap<View, View>());
     private static final Map<Object, Long> STABLE_SINCE =
             Collections.synchronizedMap(new WeakHashMap<Object, Long>());
     private static volatile Context appContext;
@@ -290,6 +292,46 @@ private static void showPanel(final View container) {
             ahead = seconds(Math.max(0L, buffered - position));
         } catch (Throwable ignored) {}
         button.setText("إبراهيم\nبفر أمامي: " + ahead + " ث");
+    }
+
+    /** Adds an app-home entry to the VK Video catalog without changing VK's server feed. */
+    public static void attachCatalogDiscovery(View screen) {
+        if (!(screen instanceof android.view.ViewGroup)) return;
+        FrameLayout host = findCatalogFrame(screen, 0);
+        if (host == null) return;
+        View existing = CATALOG_BUTTONS.get(host);
+        if (existing != null && existing.getParent() == host) return;
+
+        final Context context = screen.getContext();
+        TextView button = new TextView(context);
+        button.setText("إبراهيم | اكتشاف");
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(11f);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7));
+        button.setBackground(roundRect(0xE61A2433, dp(context, 18)));
+        button.setElevation(dp(context, 10));
+        button.setTag("ibrahim_catalog_discovery");
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, dp(context, 38),
+                Gravity.TOP | Gravity.RIGHT);
+        lp.setMargins(0, dp(context, 8), dp(context, 10), 0);
+        host.addView(button, lp);
+        CATALOG_BUTTONS.put(host, button);
+        button.setOnClickListener(v ->
+                openDiscoveryDialog(context, "popular videos", "public"));
+    }
+
+    private static FrameLayout findCatalogFrame(View view, int depth) {
+        if (view instanceof FrameLayout) return (FrameLayout) view;
+        if (depth >= 4 || !(view instanceof android.view.ViewGroup)) return null;
+        android.view.ViewGroup group = (android.view.ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            FrameLayout found = findCatalogFrame(group.getChildAt(i), depth + 1);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private static void showVkSearch(Context context, String rawQuery, String title) {

@@ -7,6 +7,9 @@ on:
       - ".github/workflows/build-voice-recorder.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,8 +25,10 @@ jobs:
       - name: Build debug APK
         working-directory: voice-recorder
         run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: voice-recorder-debug-apk
-          path: voice-recorder/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Publish APK as GitHub release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create voice-recorder-v1 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
+            --title "Voice Recorder APK v1" \
+            --notes "Offline voice recorder. Select an existing recording and continue appending audio to the same WAV file."

@@ -1,0 +1,29 @@
+name: Build Voice Recorder APK
+
+on:
+  push:
+    paths:
+      - "voice-recorder/**"
+      - ".github/workflows/build-voice-recorder.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        working-directory: voice-recorder
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-recorder-debug-apk
+          path: voice-recorder/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

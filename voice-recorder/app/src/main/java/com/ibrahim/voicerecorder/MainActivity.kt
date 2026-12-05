@@ -619,7 +619,7 @@ class MainActivity : Activity() {
                 maxLines = 4
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             } else {
-                singleLine = true
+                setSingleLine(true)
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             }
         }
@@ -683,7 +683,7 @@ private class WaveformView(context: Context) : View(context) {
         val center = height / 2f
         val time = SystemClock.uptimeMillis() / 260.0
         for (i in 0 until count) {
-            val bar = if (isActive) 7 + (sin(time + i * 0.73) * 0.5 + 0.5) * 21 else 5 + (i % 4) * 2
+            val bar = (if (isActive) 7.0 + (sin(time + i * 0.73) * 0.5 + 0.5) * 21.0 else (5 + (i % 4) * 2).toDouble()).toFloat()
             val x = spacing * (i + 1)
             canvas.drawLine(x, center - bar, x, center + bar, paint)
         }

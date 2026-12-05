@@ -29,6 +29,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create voice-recorder-v1 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
-            --title "Voice Recorder APK v1" \
-            --notes "Offline voice recorder. Select an existing recording and continue appending audio to the same WAV file."
+          gh release create voice-recorder-v2 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
+            --title "Sawt Voice Recorder v2" \
+            --notes "Arabic offline recorder with pause/resume, recording titles and notes, searchable library, playback progress, and deletion confirmation."

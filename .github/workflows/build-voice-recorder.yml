@@ -29,6 +29,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create voice-recorder-v4 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
-            --title "Sawt Voice Recorder v4" \
-            --notes "Arabic offline voice recorder by Ibrahim. Audio is streamed directly into the chosen Files folder; pause/resume appends to the same WAV document in place. No full duplicate recording is stored in app storage. Includes notes, search, playback, and delete."
+          gh release create voice-recorder-v4.1 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
+            --title "Sawt Voice Recorder v4.1" \
+            --notes "Arabic offline voice recorder by Ibrahim. Audio streams directly into the chosen Files folder and pause/resume appends to the same WAV document in place. Existing app-private recordings are migrated to the selected folder and deleted from private storage after verification. No full duplicate recording is kept."

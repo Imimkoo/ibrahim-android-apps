@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
+import android.net.Uri
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -28,6 +29,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,6 +52,9 @@ class MainActivity : Activity() {
     private lateinit var titleInput: EditText
     private lateinit var noteInput: EditText
     private lateinit var pauseButton: TextView
+    private lateinit var folderLabel: TextView
+    private var destinationTreeUri: Uri? = null
+    private val PICK_SAVE_FOLDER = 72
 
     private var recordings = mutableListOf<File>()
     private var selected: File? = null
@@ -94,6 +99,7 @@ class MainActivity : Activity() {
                     isPaused = true
                     wave.isActive = false
                     recordStatus.text = "التسجيل متوقف مؤقتًا — يمكنك المتابعة وقتما تحب"
+                    name?.let { exportRecording(File(folder, it)) }
                     updateControls()
                     refreshLibrary()
                 }
@@ -108,6 +114,7 @@ class MainActivity : Activity() {
                     }
                     finishRequested = false
                     recordStatus.text = "تم حفظ التسجيل بأمان على جهازك"
+                    name?.let { exportRecording(File(folder, it)) }
                     updateControls()
                     refreshLibrary()
                     if (name != null) selected = File(folder, name)
@@ -119,6 +126,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         folder = File(getExternalFilesDir(Environment.DIRECTORY_MUSIC), "VoiceRecorder")
+        destinationTreeUri = prefs.getString("save_tree_uri", null)?.let { Uri.parse(it) }
         if (!folder.exists()) folder.mkdirs()
         window.statusBarColor = Color.rgb(246, 248, 252)
         window.navigationBarColor = Color.WHITE
@@ -184,8 +192,22 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
         page.addView(header)
         page.addView(label("تسجيلاتك وملاحظاتك في مكان واحد", 13f, Color.rgb(105, 117, 137)).apply {
-            setPadding(0, dp(5), 0, dp(18))
+            setPadding(0, dp(5), 0, dp(8))
         })
+
+        val settingsCard = card()
+        settingsCard.addView(sectionTitle("إعدادات التطبيق"))
+        folderLabel = label(saveFolderDescription(), 12f, Color.rgb(105, 117, 137)).apply {
+            setPadding(0, 0, 0, dp(8))
+        }
+        settingsCard.addView(folderLabel)
+        settingsCard.addView(action("اختيار مكان حفظ التسجيلات", Color.rgb(232, 238, 247), Color.rgb(32, 54, 85)) {
+            chooseSaveFolder()
+        }, matchWrap())
+        settingsCard.addView(action("عن التطبيق وصانعه", Color.rgb(232, 238, 247), Color.rgb(32, 54, 85)) {
+            showAbout()
+        }, topMargin(8))
+        page.addView(settingsCard, topMargin(8))
 
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -289,6 +311,78 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(18), dp(8), dp(4))
         })
+    }
+
+    private fun chooseSaveFolder() {
+        if (isRecording || isPaused) { toast("أوقف التسجيل الحالي قبل تغيير مكان الحفظ"); return }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, PICK_SAVE_FOLDER)
+    }
+
+    @Deprecated("Deprecated in Android API; kept for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_SAVE_FOLDER && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            try {
+                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                contentResolver.takePersistableUriPermission(uri, flags)
+                destinationTreeUri = uri
+                prefs.edit().putString("save_tree_uri", uri.toString()).apply()
+                if (::folderLabel.isInitialized) folderLabel.text = saveFolderDescription()
+                toast("تم اختيار مجلد الحفظ")
+                exportAllRecordings()
+            } catch (e: Exception) {
+                toast("تعذّر اعتماد المجلد المختار: ${e.message ?: "خطأ غير معروف"}")
+            }
+        }
+    }
+
+    private fun saveFolderDescription(): String {
+        val uri = destinationTreeUri ?: return "المكان الحالي: مجلد التطبيق الخاص. اختر مجلدًا آخر لنسخ التسجيلات إليه تلقائيًا."
+        val root = DocumentFile.fromTreeUri(this, uri)
+        return "مكان الحفظ المختار: ${root?.name ?: "المجلد المحدد"} — تُحفظ نسخة هناك بعد كل إيقاف مؤقت أو إنهاء."
+    }
+
+    private fun exportRecording(file: File) {
+        val treeUri = destinationTreeUri ?: return
+        if (!file.exists() || file.length() <= 44L) return
+        Thread {
+            try {
+                val root = DocumentFile.fromTreeUri(this, treeUri) ?: return@Thread
+                val old = root.findFile(file.name)
+                if (old != null) old.delete()
+                val target = root.createFile("audio/wav", file.name) ?: throw IllegalStateException("لم يمكن إنشاء الملف في المجلد")
+                contentResolver.openOutputStream(target.uri, "wt")?.use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("لم يمكن فتح ملف الحفظ")
+                runOnUiThread { toast("تم حفظ نسخة في المجلد المختار") }
+            } catch (e: Exception) {
+                runOnUiThread { toast("تعذّر نسخ التسجيل للمجلد المختار: ${e.message ?: "خطأ"}") }
+            }
+        }.start()
+    }
+
+    private fun exportAllRecordings() {
+        recordings.forEach { exportRecording(it) }
+    }
+
+    private fun deleteExportedRecording(name: String) {
+        val uri = destinationTreeUri ?: return
+        Thread {
+            try { DocumentFile.fromTreeUri(this, uri)?.findFile(name)?.delete() } catch (_: Exception) {}
+        }.start()
+    }
+
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle("صَوْت | من إبراهيم")
+            .setMessage("مسجّل صوت عربي بسيط وعملي.\n\nصُنع بكل حب بواسطة إبراهيم.\n\n• يعمل دون إنترنت\n• تسجيلاتك تبقى على جهازك\n• يمكنك اختيار مجلد لحفظ نسخة من تسجيلاتك\n\nشكرًا لاستخدامك صَوْت.")
+            .setPositiveButton("تمام", null)
+            .show()
     }
 
     private fun startNewRecording() {
@@ -505,6 +599,7 @@ class MainActivity : Activity() {
             .setPositiveButton("حذف") { _, _ ->
                 if (selected?.name == file.name) stopPlayer()
                 if (file.delete()) {
+                    deleteExportedRecording(file.name)
                     prefs.edit().remove("title:${file.name}").remove("note:${file.name}").apply()
                     if (selected?.name == file.name) selected = null
                     refreshLibrary()

@@ -133,6 +133,7 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         buildScreen()
+        treeUri?.let { uri -> DocumentFile.fromTreeUri(this, uri)?.let { root -> migrateLegacyRecordings(root) } }
         refreshLibrary()
         updateControls()
     }

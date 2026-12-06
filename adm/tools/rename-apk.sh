@@ -40,6 +40,61 @@ java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -dex -i "$INPUT" -o "$WORK/decoded"
   exit 1
 }
 
+# Print the real ad configuration, not only SDK classes. Read-only.
+python3 - "$WORK/decoded" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+root = Path(sys.argv[1])
+manifest_path = root / "AndroidManifest.xml"
+android = "{http://schemas.android.com/apk/res/android}"
+print("=== App advertising configuration ===")
+try:
+    app = ET.parse(manifest_path).getroot().find("application")
+    for item in app.findall("meta-data"):
+        name = item.get(android + "name", "")
+        if re.search(r"ad|appodeal|applovin|mobileads", name, re.I):
+            print("manifest-meta:", name,
+                  "value=", item.get(android + "value"),
+                  "resource=", item.get(android + "resource"))
+except Exception as exc:
+    print("manifest metadata inspection failed:", exc)
+
+for path in sorted(root.rglob("*.xml")):
+    if path.name == "AndroidManifest.xml":
+        continue
+    try:
+        raw = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        continue
+    for line in raw.splitlines():
+        if re.search(r"appodeal|applovin|ca-app-pub-|ad.?unit|ad.?key|advertis", line, re.I):
+            print(f"resource {path.relative_to(root)}:", line.strip()[:240])
+
+for dex in sorted((root / "dex").glob("classes*.dex")):
+    try:
+        raw = dex.read_bytes()
+    except OSError:
+        continue
+    chunks = [x.decode("ascii", "ignore") for x in re.findall(rb"[ -~]{5,}", raw)]
+    selected = set()
+    for value in chunks:
+        if re.search(r"appodeal|applovin|ca-app-pub-|ad.?unit|ad.?key|"
+                     r"com/dv/|com\.dv\.|com/appodeal/", value, re.I):
+            selected.add(value[:240])
+    print(f"DEX {dex.name}: {len(raw)} bytes; {len(selected)} relevant strings")
+    for value in sorted(selected)[:100]:
+        print("dex-config:", value)
+    ids = sorted(set(re.findall(
+        r"ca-app-pub-[0-9]{8,20}/[0-9]{5,25}", "\\n".join(chunks)
+    )))
+    for value in ids:
+        print("admob-unit-id:", value)
+print("=== End app advertising configuration ===")
+PY
+
 # Read-only inventory of advertising SDKs and placements already in the APK.
 # This diagnostic does not remove, disable, or alter advertising code.
 python3 - "$WORK/decoded" <<'PY'

@@ -122,6 +122,18 @@ jobs:
           test -s "$RUNNER_TEMP/ADM-14.0.44-merged.apk"
           echo "Merged APK created; the resource decode and identity checks run in the rebuild step."
 
+      - name: Install JADX for read-only ADM ad placement analysis
+        run: |
+          set -euo pipefail
+          JADX_VERSION="1.5.7"
+          curl --fail --location --retry 3 \
+            "https://github.com/skylot/jadx/releases/download/v\${JADX_VERSION}/jadx-\${JADX_VERSION}.zip" \
+            -o "$RUNNER_TEMP/jadx.zip"
+          mkdir -p "$RUNNER_TEMP/jadx"
+          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+          test -x "$RUNNER_TEMP/jadx/bin/jadx"
+          echo "JADX_BIN=$RUNNER_TEMP/jadx/bin/jadx" >> "$GITHUB_ENV"
+
       - name: Build Ibrahim ADM APK (resource label only)
         run: |
           set -euo pipefail

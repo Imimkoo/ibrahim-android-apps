@@ -48,28 +48,15 @@ jobs:
           sdkmanager "build-tools;35.0.0" "platform-tools"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Install current APK tooling
+      - name: Install APKEditor
         run: |
           set -euo pipefail
-
-          APKEDITOR_RELEASE="$(curl --fail --location --retry 3             https://api.github.com/repos/REAndroid/APKEditor/releases/tags/V1.4.9)"
+          APKEDITOR_RELEASE="$(curl --fail --location --retry 3 https://api.github.com/repos/REAndroid/APKEditor/releases/tags/V1.4.9)"
           APKEDITOR_URL="$(jq -r '[.assets[] | select(.name | ascii_downcase | endswith(".jar"))][0].browser_download_url // empty' <<< "$APKEDITOR_RELEASE")"
           test -n "$APKEDITOR_URL" || { echo "APKEditor V1.4.9 JAR asset was not found."; exit 1; }
           curl --fail --location --retry 3 "$APKEDITOR_URL" -o "$RUNNER_TEMP/APKEditor.jar"
           test -s "$RUNNER_TEMP/APKEditor.jar"
-
-          APKTOOL_RELEASE="$(curl --fail --location --retry 3             https://api.github.com/repos/iBotPeaches/Apktool/releases/tags/v3.0.3)"
-          APKTOOL_URL="$(jq -r '[.assets[] | select(.name | ascii_downcase | endswith(".jar"))][0].browser_download_url // empty' <<< "$APKTOOL_RELEASE")"
-          test -n "$APKTOOL_URL" || { echo "Apktool v3.0.3 JAR asset was not found."; exit 1; }
-          mkdir -p "$RUNNER_TEMP/apktool"
-          curl --fail --location --retry 3 "$APKTOOL_URL" -o "$RUNNER_TEMP/apktool/apktool.jar"
-          cat > "$RUNNER_TEMP/apktool/apktool" <<'SH'
-          #!/usr/bin/env bash
-          exec java -jar "$(dirname "$0")/apktool.jar" "$@"
-          SH
-          chmod +x "$RUNNER_TEMP/apktool/apktool"
-          echo "$RUNNER_TEMP/apktool" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/apktool/apktool" --version
+          echo "APKEDITOR_JAR=$RUNNER_TEMP/APKEditor.jar" >> "$GITHUB_ENV"
 
       - name: Download and verify official-signed ARM64 source
         env:
@@ -116,7 +103,11 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x adm/tools/rename-apk.sh
-          KEYSTORE="$RUNNER_TEMP/adm-test-key.jks"           OUTPUT_APK="$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk"           WORK_DIR="$RUNNER_TEMP/adm-work"           adm/tools/rename-apk.sh "$RUNNER_TEMP/ADM-14.0.44-merged.apk" "Ibrahim ADM"
+          APKEDITOR_JAR="$RUNNER_TEMP/APKEditor.jar" \
+          KEYSTORE="$RUNNER_TEMP/adm-test-key.jks" \
+          OUTPUT_APK="$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk" \
+          WORK_DIR="$RUNNER_TEMP/adm-work" \
+          adm/tools/rename-apk.sh "$RUNNER_TEMP/ADM-14.0.44-merged.apk" "Ibrahim ADM"
 
           apksigner verify --verbose "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk"
           sha256sum "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk"

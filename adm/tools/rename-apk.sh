@@ -4,7 +4,7 @@ set -euo pipefail
 # Personal UI customization:
 # - application label: Ibrahim ADM
 # - Arabic app locale (Android 13+)
-# - Arabic welcome screen and an About page shortcut
+# - Arabic welcome screen and an in-app About menu item
 # - removes the app-level AdMob application ID metadata; dormant SDK libraries remain bundled.
 
 if [[ $# -lt 2 ]]; then
@@ -117,6 +117,7 @@ for component, _ in launchers:
 print("Using original launcher:", original_launcher)
 
 application.set(ANDROID + "label", label)
+application.set(ANDROID + "name", ".IbrahimAdmApplication")
 
 # Remove ad application metadata so the app does not initialize an AdMob app
 # from the bundled manifest. No active app-owned ad placements were present
@@ -137,6 +138,9 @@ about = ET.Element("activity", {
     ANDROID + "label": "حول",
 })
 application.append(about)
+
+# Keep the original ADM Application as the superclass so its startup behavior remains intact.
+# The replacement application adds one item to ADM's own main options menu.
 
 # Keep the original launcher activity intact; route the launcher icon through
 # a small first-run activity that opens the original screen after confirmation.
@@ -163,7 +167,7 @@ PY
 ORIGINAL_LAUNCHER="$(cat "$WORK/original-launcher.txt")"
 
 echo "Compiling Arabic welcome and About activities..."
-mkdir -p "$WORK/welcome-src/com/dv/adm" "$WORK/welcome-classes" "$WORK/welcome-dex"
+mkdir -p "$WORK/welcome-src/com/dv/adm" "$WORK/welcome-src/com/dv/get" "$WORK/welcome-classes" "$WORK/welcome-dex"
 cat > "$WORK/welcome-src/com/dv/adm/IbrahimAboutActivity.java" <<'JAVA'
 package com.dv.adm;
 
@@ -202,6 +206,114 @@ public final class IbrahimAboutActivity extends Activity {
         setContentView(page);
     }
 }
+JAVA
+
+cat > "$WORK/welcome-src/com/dv/adm/IbrahimAdmApplication.java" <<'JAVA'
+package com.dv.adm;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.Window;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.lang.reflect.InvocationTargetException;
+import java.util.WeakHashMap;
+
+public final class IbrahimAdmApplication extends com.dv.get.AApp {
+    private static final int ABOUT_ITEM_ID = 0x494241;
+    private static final WeakHashMap<Activity, Boolean> INSTALLED = new WeakHashMap<>();
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            @Override public void onActivityCreated(Activity activity, Bundle state) {
+                installAboutMenu(activity);
+            }
+            @Override public void onActivityStarted(Activity activity) {}
+            @Override public void onActivityResumed(Activity activity) {}
+            @Override public void onActivityPaused(Activity activity) {}
+            @Override public void onActivityStopped(Activity activity) {}
+            @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
+            @Override public void onActivityDestroyed(Activity activity) {
+                synchronized (INSTALLED) { INSTALLED.remove(activity); }
+            }
+        });
+    }
+
+    private static void installAboutMenu(final Activity activity) {
+        if (!"com.dv.get.Main".equals(activity.getClass().getName())) return;
+        synchronized (INSTALLED) {
+            if (INSTALLED.containsKey(activity)) return;
+            final Window window = activity.getWindow();
+            final Window.Callback original = window.getCallback();
+            if (original == null) return;
+
+            Window.Callback wrapped = (Window.Callback) Proxy.newProxyInstance(
+                Window.Callback.class.getClassLoader(),
+                new Class<?>[] { Window.Callback.class },
+                new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                        String name = method.getName();
+                        if (args != null && args.length >= 2
+                            && args[0] instanceof Integer
+                            && ((Integer) args[0]).intValue() == Window.FEATURE_OPTIONS_PANEL
+                            && args[1] instanceof Menu) {
+                            Menu menu = (Menu) args[1];
+                            if ("onCreatePanelMenu".equals(name) || "onPreparePanel".equals(name)) {
+                                invokeDelegate(original, method, args);
+                                ensureAboutItem(menu);
+                                return Boolean.TRUE;
+                            }
+                        }
+
+                        if ("onMenuItemSelected".equals(name) && args != null
+                            && args.length >= 2 && args[0] instanceof Integer
+                            && ((Integer) args[0]).intValue() == Window.FEATURE_OPTIONS_PANEL
+                            && args[1] instanceof MenuItem
+                            && ((MenuItem) args[1]).getItemId() == ABOUT_ITEM_ID) {
+                            activity.startActivity(new Intent(activity, IbrahimAboutActivity.class));
+                            return Boolean.TRUE;
+                        }
+
+                        return invokeDelegate(original, method, args);
+                    }
+                }
+            );
+            window.setCallback(wrapped);
+            INSTALLED.put(activity, Boolean.TRUE);
+        }
+    }
+
+    private static Object invokeDelegate(Window.Callback original, Method method, Object[] args)
+            throws Throwable {
+        try {
+            return method.invoke(original, args);
+        } catch (InvocationTargetException error) {
+            throw error.getCause();
+        }
+    }
+
+    private static void ensureAboutItem(Menu menu) {
+        MenuItem about = menu.findItem(ABOUT_ITEM_ID);
+        if (about == null) {
+            about = menu.add(Menu.NONE, ABOUT_ITEM_ID, Menu.NONE, "حول");
+            about.setIcon(android.R.drawable.ic_menu_info_details);
+            about.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        }
+    }
+}
+JAVA
+
+# Compile-time stub only. The real ADM AApp implementation stays in the original DEX.
+cat > "$WORK/welcome-src/com/dv/get/AApp.java" <<'JAVA'
+package com.dv.get;
+public class AApp extends android.app.Application {}
 JAVA
 
 cat > "$WORK/welcome-src/com/dv/adm/IbrahimWelcomeActivity.java" <<'JAVA'
@@ -337,7 +449,12 @@ javac -encoding UTF-8 -source 8 -target 8 \
   -bootclasspath "$ANDROID_JAR" \
   -d "$WORK/welcome-classes" \
   "$WORK/welcome-src/com/dv/adm/IbrahimWelcomeActivity.java" \
-  "$WORK/welcome-src/com/dv/adm/IbrahimAboutActivity.java"
+  "$WORK/welcome-src/com/dv/adm/IbrahimAboutActivity.java" \
+  "$WORK/welcome-src/com/dv/adm/IbrahimAdmApplication.java" \
+  "$WORK/welcome-src/com/dv/get/AApp.java"
+
+# Drop the compile-time stub so the original ADM AApp class is resolved at runtime.
+rm -f "$WORK/welcome-classes/com/dv/get/AApp.class"
 
 "$BUILD_TOOLS/d8" --min-api 29 --lib "$ANDROID_JAR" \
   --output "$WORK/welcome-dex" \
@@ -438,6 +555,8 @@ about = [
 ]
 if len(about) != 1:
     raise SystemExit("Final APK About activity is missing.")
+if application.get(android + "name") != ".IbrahimAdmApplication":
+    raise SystemExit("Final APK custom Application hook is missing.")
 for meta in list(application.findall("meta-data")):
     if meta.get(android + "name") == "com.google.android.gms.ads.APPLICATION_ID":
         raise SystemExit("AdMob application ID metadata was not removed.")
@@ -450,11 +569,11 @@ if not arabic_values:
     raise SystemExit("Final APK Arabic translation resources are missing.")
 
 print("Final APK verified: package com.dv.adm, version 140044, label " + os.environ["APP_LABEL"])
-print("Welcome activity and Arabic translation resources are present.")
+print("Welcome activity, in-app About menu hook, and Arabic translation resources are present.")
 PY
 
 echo "Created: $OUT"
-echo "Removed AdMob application-ID manifest metadata and added the About page from the welcome menu."
-echo "Some unused advertising SDK libraries may remain bundled; no active app-owned ad placements were found in the inspected code."
+echo "Removed AdMob initialization metadata and added an in-app About entry to ADM's main options menu."
+echo "Dormant advertising SDK libraries may remain bundled; static inspection found no active app-owned ad initialization or placements."
 echo "Paid Pro features, billing, DRM, and license checks were not modified."
 echo "A re-signed APK cannot update the developer-signed ADM installation."

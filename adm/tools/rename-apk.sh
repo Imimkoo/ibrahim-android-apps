@@ -137,7 +137,7 @@ res = resource_roots[0]
 xml_dir = res / "xml"
 xml_dir.mkdir(parents=True, exist_ok=True)
 locale_xml = xml_dir / "ibrahim_locales.xml"
-locale_root = ET.Element("locale-config", {"xmlns:android": ANDROID_URI})
+locale_root = ET.Element("locale-config")
 ET.SubElement(locale_root, "locale", {ANDROID + "name": "ar"})
 ET.ElementTree(locale_root).write(locale_xml, encoding="utf-8", xml_declaration=True)
 

@@ -1,17 +1,22 @@
-name: Build Ibrahim ADM (resource rename only)
+name: Build Ibrahim ADM (14.0.44 ARM64 single APK)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-ibrahim-adm.yml"
+      - "adm/**"
   workflow_dispatch:
     inputs:
       download_url:
-        description: "Direct HTTPS URL to the ADM 14.0.44 XAPK archive (pre-filled)"
+        description: "Direct APKPure ARM64 XAPK URL for ADM 14.0.44"
         required: true
-        default: "https://d.apkpure.net/b/XAPK/com.dv.adm?version=latest"
+        default: "https://d.apkpure.net/b/XAPK/com.dv.adm?nc=arm64-v8a&sv=32&versionCode=140044"
         type: string
-      expected_sha256:
-        description: "Published APKPure SHA-256 for the pre-filled 14.0.44 package"
+      expected_sha1:
+        description: "Published SHA-1 of the ARM64 XAPK; leave unchanged for this source"
         required: false
-        default: "7d85c113725af2a6b78ffd6641f2e110dfd7786b5bd208298e945a6ee681e4c8"
+        default: "0d93b3161f25286d66d4d7d598180acb4e3f3c43"
         type: string
 
 permissions:
@@ -22,10 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -35,61 +40,97 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install build tools
+      - name: Install Android build tools
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y apktool unzip
+          sudo apt-get install -y jq unzip
           sdkmanager "build-tools;35.0.0" "platform-tools"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Download and identify APK
-        env:
-          DOWNLOAD_URL: ${{ inputs.download_url }}
-          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+      - name: Install current APK tooling
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --retry-all-errors "$DOWNLOAD_URL" -o /tmp/adm-source
-          if [[ -n "$EXPECTED_SHA256" ]]; then
-            echo "$EXPECTED_SHA256  /tmp/adm-source" | sha256sum --check -
+
+          APKEDITOR_RELEASE="$(curl --fail --location --retry 3             https://api.github.com/repos/REAndroid/APKEditor/releases/tags/V1.4.9)"
+          APKEDITOR_URL="$(jq -r '[.assets[] | select(.name | ascii_downcase | endswith(".jar"))][0].browser_download_url // empty' <<< "$APKEDITOR_RELEASE")"
+          test -n "$APKEDITOR_URL" || { echo "APKEditor V1.4.9 JAR asset was not found."; exit 1; }
+          curl --fail --location --retry 3 "$APKEDITOR_URL" -o "$RUNNER_TEMP/APKEditor.jar"
+          java -jar "$RUNNER_TEMP/APKEditor.jar" -version
+
+          APKTOOL_RELEASE="$(curl --fail --location --retry 3             https://api.github.com/repos/iBotPeaches/Apktool/releases/tags/v3.0.3)"
+          APKTOOL_URL="$(jq -r '[.assets[] | select(.name | ascii_downcase | endswith(".jar"))][0].browser_download_url // empty' <<< "$APKTOOL_RELEASE")"
+          test -n "$APKTOOL_URL" || { echo "Apktool v3.0.3 JAR asset was not found."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/apktool"
+          curl --fail --location --retry 3 "$APKTOOL_URL" -o "$RUNNER_TEMP/apktool/apktool.jar"
+          cat > "$RUNNER_TEMP/apktool/apktool" <<'SH'
+          #!/usr/bin/env bash
+          exec java -jar "$(dirname "$0")/apktool.jar" "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/apktool/apktool"
+          echo "$RUNNER_TEMP/apktool" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/apktool/apktool" --version
+
+      - name: Download and verify official-signed ARM64 source
+        env:
+          DOWNLOAD_URL: ${{ inputs.download_url || 'https://d.apkpure.net/b/XAPK/com.dv.adm?nc=arm64-v8a&sv=32&versionCode=140044' }}
+          EXPECTED_SHA1: ${{ inputs.expected_sha1 || '0d93b3161f25286d66d4d7d598180acb4e3f3c43' }}
+          EXPECTED_CERT_SHA1: "411186efe6ac291d8cdbdeada151ead25ba14f2e"
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-all-errors "$DOWNLOAD_URL" -o "$RUNNER_TEMP/adm-source.xapk"
+
+          if [[ -n "$EXPECTED_SHA1" ]]; then
+            echo "$EXPECTED_SHA1  $RUNNER_TEMP/adm-source.xapk" | sha1sum --check -
           fi
-          mkdir -p /tmp/adm-input/archive
-          if unzip -tq /tmp/adm-source >/dev/null 2>&1; then
-            unzip -q /tmp/adm-source -d /tmp/adm-input/archive
-            mapfile -t APKS < <(find /tmp/adm-input/archive -type f -iname '*.apk' | sort)
-            if [[ ${#APKS[@]} -ne 1 ]]; then
-              echo "This archive contains ${#APKS[@]} APK files. Split XAPK/APKS packages need all splits rebuilt and signed together; refusing to produce an incomplete app."
+
+          mkdir -p "$RUNNER_TEMP/adm-xapk"
+          unzip -q "$RUNNER_TEMP/adm-source.xapk" -d "$RUNNER_TEMP/adm-xapk"
+          mapfile -t APKS < <(find "$RUNNER_TEMP/adm-xapk" -type f -iname '*.apk' | sort)
+
+          if [[ ${#APKS[@]} -ne 4 ]]; then
+            echo "Expected the ARM64 XAPK to contain base + 3 configuration APKs; found ${#APKS[@]}. Stopping rather than selecting the wrong variant."
+            find "$RUNNER_TEMP/adm-xapk" -maxdepth 2 -type f -printf '%P\n'
+            exit 1
+          fi
+
+          for apk in "${APKS[@]}"; do
+            apksigner verify --verbose "$apk" >/dev/null
+            CERT_SHA1="$(apksigner verify --print-certs "$apk" 2>&1 |               grep -i 'certificate SHA-1 digest:' | head -n1 |               sed -E 's/.*digest: *//' | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+            if [[ "$CERT_SHA1" != "$EXPECTED_CERT_SHA1" ]]; then
+              echo "Unexpected signer on $(basename "$apk"): $CERT_SHA1"
               exit 1
             fi
-            cp "${APKS[0]}" /tmp/adm-input/source.apk
-          else
-            echo "Downloaded file is not a valid APK/XAPK ZIP archive."
-            exit 1
-          fi
-          file /tmp/adm-input/source.apk
+            echo "Verified official ADM signer: $(basename "$apk")"
+          done
 
-      - name: Verify source package identity
+      - name: Merge Android split package into one APK
         run: |
           set -euo pipefail
-          apktool d -f /tmp/adm-input/source.apk -o /tmp/adm-identity >/dev/null
-          grep -q 'package="com.dv.adm"' /tmp/adm-identity/AndroidManifest.xml || {
-            echo "Downloaded APK is not the expected com.dv.adm package."
-            exit 1
-          }
-          rm -rf /tmp/adm-identity
+          java -jar "$RUNNER_TEMP/APKEditor.jar" m             -i "$RUNNER_TEMP/adm-source.xapk"             -o "$RUNNER_TEMP/ADM-14.0.44-merged.apk"             -validate-modules
 
-      - name: Build renamed APK
+          test -s "$RUNNER_TEMP/ADM-14.0.44-merged.apk"
+          aapt dump badging "$RUNNER_TEMP/ADM-14.0.44-merged.apk" > "$RUNNER_TEMP/source-badging.txt"
+          grep -q "name='com.dv.adm'" "$RUNNER_TEMP/source-badging.txt"
+          grep -q "versionCode='140044'" "$RUNNER_TEMP/source-badging.txt"
+          echo "Merged ADM package identity and version verified."
+
+      - name: Build Ibrahim ADM APK (resource label only)
         run: |
           set -euo pipefail
           chmod +x adm/tools/rename-apk.sh
-          KEYSTORE="$RUNNER_TEMP/adm-test-key.jks" \
-          OUTPUT_APK="$RUNNER_TEMP/Ibrahim-ADM.apk" \
-          WORK_DIR="$RUNNER_TEMP/adm-work" \
-          adm/tools/rename-apk.sh /tmp/adm-input/source.apk "Ibrahim ADM"
+          KEYSTORE="$RUNNER_TEMP/adm-test-key.jks"           OUTPUT_APK="$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk"           WORK_DIR="$RUNNER_TEMP/adm-work"           adm/tools/rename-apk.sh "$RUNNER_TEMP/ADM-14.0.44-merged.apk" "Ibrahim ADM"
 
-      - name: Upload APK artifact
+          apksigner verify --verbose "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk"
+          aapt dump badging "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk" > "$RUNNER_TEMP/final-badging.txt"
+          grep -q "name='com.dv.adm'" "$RUNNER_TEMP/final-badging.txt"
+          grep -q "versionCode='140044'" "$RUNNER_TEMP/final-badging.txt"
+          sha256sum "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk"
+
+      - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ibrahim-ADM-resource-rename
-          path: ${{ runner.temp }}/Ibrahim-ADM.apk
+          name: Ibrahim-ADM-14.0.44-ARM64-APK
+          path: ${{ runner.temp }}/Ibrahim-ADM-14.0.44.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30

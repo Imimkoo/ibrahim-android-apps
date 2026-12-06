@@ -79,6 +79,34 @@ for path in files:
                 print(f"{n + 1}: {lines[n][:260]}")
                 shown.add(n)
 print("=== End launcher class report ===")
+
+# Print the app's own manifest components and DEX class descriptors. These
+# identify the classes that own the drawer, settings screens, and ad startup.
+import xml.etree.ElementTree as ET
+manifest = root.parent / "decoded" / "AndroidManifest.xml"
+if manifest.exists():
+    android = "{http://schemas.android.com/apk/res/android}"
+    try:
+        app = ET.parse(manifest).getroot().find("application")
+        if app is not None:
+            print("APP-APPLICATION-CLASS:", app.get(android + "name"))
+            for item in list(app):
+                kind = item.tag.rsplit("}", 1)[-1]
+                name = item.get(android + "name", "")
+                if kind in ("activity", "activity-alias", "service", "receiver", "provider") and name.startswith("com.dv."):
+                    print("APP-COMPONENT:", kind, name)
+    except Exception as exc:
+        print("Manifest component scan failed:", exc)
+
+classes = set()
+for dex in sorted((root.parent / "decoded" / "dex").glob("classes*.dex")):
+    raw = dex.read_bytes()
+    for value in re.findall(rb"Lcom/dv/get(?:/[A-Za-z0-9_$]+)+;", raw):
+        classes.add(value.decode("ascii").strip("L;").replace("/", "."))
+print("=== APP-OWNED DEX CLASS DESCRIPTORS ===")
+for name in sorted(classes)[:260]:
+    print("APP-CLASS:", name)
+print("APP-CLASS-COUNT:", len(classes))
 PY
 else
   echo "JADX not configured; skipping ADM-owned ad call site analysis."

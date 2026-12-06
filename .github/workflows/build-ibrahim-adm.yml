@@ -129,7 +129,6 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "Ibrahim ADM 14.0.44 (ARM64) - Build ${GITHUB_RUN_NUMBER}" \
             --notes "Private personal build for Oppo Reno 8Z / Android 14. Source ADM 14.0.44. Only the displayed Android application label was changed. This build does not unlock Pro or remove ads. Re-signed with a temporary test key; it cannot update the Play Store-signed ADM installation." \
-            --verify-tag
 
           echo "Private release created:"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets

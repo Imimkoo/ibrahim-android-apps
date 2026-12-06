@@ -4,12 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       download_url:
-        description: "Direct HTTPS URL to the official ADM APK or single-APK XAPK archive"
+        description: "Direct HTTPS URL to the ADM 14.0.44 XAPK archive (pre-filled)"
         required: true
+        default: "https://d.apkpure.net/b/XAPK/com.dv.adm?version=latest"
         type: string
       expected_sha256:
-        description: "Optional SHA-256 checksum of the downloaded file"
+        description: "Published APKPure SHA-256 for the pre-filled 14.0.44 package"
         required: false
+        default: "7d85c113725af2a6b78ffd6641f2e110dfd7786b5bd208298e945a6ee681e4c8"
         type: string
 
 permissions:

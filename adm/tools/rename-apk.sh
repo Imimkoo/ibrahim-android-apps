@@ -137,10 +137,6 @@ about = ET.Element("activity", {
     ANDROID + "label": "حول",
 })
 application.append(about)
-ET.SubElement(application, "meta-data", {
-    ANDROID + "name": "android.app.shortcuts",
-    ANDROID + "resource": "@xml/ibrahim_shortcuts",
-})
 
 # Keep the original launcher activity intact; route the launcher icon through
 # a small first-run activity that opens the original screen after confirmation.
@@ -160,23 +156,6 @@ application.append(welcome)
 
 tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
 
-xml_dir = root / "res" / "xml"
-xml_dir.mkdir(parents=True, exist_ok=True)
-(xml_dir / "ibrahim_shortcuts.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
-<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <shortcut
-        android:shortcutId="about"
-        android:enabled="true"
-        android:icon="@android:drawable/ic_menu_info_details"
-        android:shortcutShortLabel="حول"
-        android:shortcutLongLabel="حول Ibrahim ADM">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="com.dv.adm"
-            android:targetClass="com.dv.adm.IbrahimAboutActivity" />
-    </shortcut>
-</shortcuts>
-""", encoding="utf-8")
 print("Original launcher:", original_launcher)
 print("Added one-time welcome launcher.")
 PY
@@ -263,6 +242,12 @@ public final class IbrahimWelcomeActivity extends Activity {
             .setTitle("مرحبًا إبراهيم")
             .setMessage("كل الحب ❤️")
             .setCancelable(false)
+            .setNeutralButton("حول", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    startActivity(new Intent(IbrahimWelcomeActivity.this, IbrahimAboutActivity.class));
+                }
+            })
             .setPositiveButton("ابدأ العمل", new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
@@ -429,13 +414,6 @@ about = [
 ]
 if len(about) != 1:
     raise SystemExit("Final APK About activity is missing.")
-shortcut_meta = [
-    x for x in list(application)
-    if x.tag.rsplit("}", 1)[-1] == "meta-data"
-    and x.get(android + "name") == "android.app.shortcuts"
-]
-if len(shortcut_meta) != 1:
-    raise SystemExit("Final APK About shortcut metadata is missing.")
 for meta in list(application.findall("meta-data")):
     if meta.get(android + "name") == "com.google.android.gms.ads.APPLICATION_ID":
         raise SystemExit("AdMob application ID metadata was not removed.")
@@ -452,7 +430,7 @@ print("Welcome activity and Arabic translation resources are present.")
 PY
 
 echo "Created: $OUT"
-echo "Removed AdMob application-ID manifest metadata and added the About page shortcut."
+echo "Removed AdMob application-ID manifest metadata and added the About page from the welcome menu."
 echo "Some unused advertising SDK libraries may remain bundled; no active app-owned ad placements were found in the inspected code."
 echo "Paid Pro features, billing, DRM, and license checks were not modified."
 echo "A re-signed APK cannot update the developer-signed ADM installation."

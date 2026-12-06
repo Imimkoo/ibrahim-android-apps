@@ -40,6 +40,48 @@ java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -dex -i "$INPUT" -o "$WORK/decoded"
   exit 1
 }
 
+# Read-only inventory of advertising SDKs and placements already in the APK.
+# This diagnostic does not remove, disable, or alter advertising code.
+python3 - "$WORK/decoded" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+needles = re.compile(
+    r"admob|google.{0,16}ads|facebook.{0,16}ads|applovin|unityads|"
+    r"ironsource|startapp|yandex.{0,16}ads|inmobi|adview|adunit|"
+    r"ad_unit|native.?ad|interstitial|banner.?ad|adsdk|advertis|promotion",
+    re.IGNORECASE,
+)
+hits = set()
+for path in root.rglob("*"):
+    if not path.is_file() or path.suffix.lower() not in {
+        ".dex", ".xml", ".json", ".txt", ".html", ".js"
+    }:
+        continue
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        continue
+    for chunk in re.findall(rb"[ -~]{5,}", raw):
+        value = chunk.decode("ascii", "ignore")
+        if needles.search(value):
+            hits.add(f"{path.relative_to(root)} :: {value[:220]}")
+            if len(hits) >= 180:
+                break
+    if len(hits) >= 180:
+        break
+
+print("=== Existing advertising SDK / placement inventory (read-only) ===")
+if hits:
+    for item in sorted(hits):
+        print(item)
+else:
+    print("No recognizable advertising SDK or placement strings found in decoded files.")
+print("=== End advertising inventory; no advertising code was changed ===")
+PY
+
 python3 - "$WORK/decoded" "$WORK/original-launcher.txt" "$APP_LABEL" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
@@ -179,7 +221,7 @@ public final class IbrahimWelcomeActivity extends Activity {
 
         new AlertDialog.Builder(this)
             .setTitle("مرحبًا إبراهيم")
-            .setMessage("مرحبًا إبراهيم، ابدأ العمل")
+            .setMessage("كل الحب ❤️")
             .setCancelable(false)
             .setPositiveButton("ابدأ العمل", new DialogInterface.OnClickListener() {
                 @Override

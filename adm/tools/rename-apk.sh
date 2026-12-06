@@ -212,10 +212,14 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.LocaleList;
 import java.lang.reflect.Method;
+import java.util.Collections;
 
 public final class IbrahimWelcomeActivity extends Activity {
     private static final String PREFS = "ibrahim_adm_customization";
@@ -227,6 +231,7 @@ public final class IbrahimWelcomeActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        registerAboutShortcut();
 
         if (!prefs.getBoolean(ARABIC_SET, false)) {
             prefs.edit().putBoolean(ARABIC_SET, true).apply();
@@ -255,6 +260,25 @@ public final class IbrahimWelcomeActivity extends Activity {
                 }
             })
             .show();
+    }
+
+    private void registerAboutShortcut() {
+        if (Build.VERSION.SDK_INT < 25) return;
+        try {
+            ShortcutManager manager = getSystemService(ShortcutManager.class);
+            if (manager == null) return;
+            Intent intent = new Intent(this, IbrahimAboutActivity.class);
+            intent.setAction(Intent.ACTION_VIEW);
+            ShortcutInfo shortcut = new ShortcutInfo.Builder(this, "ibrahim_about")
+                .setShortLabel("حول")
+                .setLongLabel("حول Ibrahim ADM")
+                .setIcon(Icon.createWithResource(this, android.R.drawable.ic_menu_info_details))
+                .setIntent(intent)
+                .build();
+            manager.setDynamicShortcuts(Collections.singletonList(shortcut));
+        } catch (Exception ignored) {
+            // The About button on the welcome screen remains available.
+        }
     }
 
     private void setArabicAppLocale() {

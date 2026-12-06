@@ -35,12 +35,23 @@ mkdir -p "$WORK"
 echo "Decoding ADM resources and manifest with APKEditor..."
 java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -dex -i "$INPUT" -o "$WORK/decoded"
 
-# Inspect ADM-owned source call sites before changing ad visibility.
-# Read-only decompilation; it does not modify the APK.
+# Inspect the app launcher class first. A full decompile of a multi-dex
+# commercial package can stop on unrelated SDK code, so restrict this pass
+# to the app-owned entry activity and keep the actual diagnostic output.
 if [[ -n "${JADX_BIN:-}" && -x "${JADX_BIN}" ]]; then
-  echo "Decompiling ADM code for ad placement analysis..."
-  if "$JADX_BIN" --no-res --show-bad-code -d "$WORK/jadx" "$INPUT" >/dev/null 2>&1; then
-    python3 - "$WORK/jadx/sources/com/dv/get" <<'PY'
+  echo "Inspecting ADM launcher class with JADX..."
+  JADX_LOG="$WORK/jadx-main.log"
+  if timeout 150s "$JADX_BIN" --no-res --show-bad-code \
+      --decompilation-mode simple --threads-count 2 \
+      --single-class com.dv.get.Main \
+      -d "$WORK/jadx-main" "$INPUT" >"$JADX_LOG" 2>&1; then
+    echo "JADX single-class analysis succeeded."
+  else
+    echo "JADX single-class analysis returned a diagnostic; continuing with any output."
+    tail -n 100 "$JADX_LOG" || true
+  fi
+
+  python3 - "$WORK/jadx-main" <<'PY'
 import re
 import sys
 from pathlib import Path
@@ -51,102 +62,27 @@ pattern = re.compile(
     r"AdView|BannerView|NativeAd|Mrec|loadAd|showAd|cache\(",
     re.IGNORECASE,
 )
-if not root.exists():
-    print("ADM package source folder not found in JADX output:", root)
-    raise SystemExit(0)
-files = sorted(root.rglob("*.java"))
-count = 0
-print("=== ADM-owned ad initialization / display call sites ===")
+files = sorted(root.rglob("*.java")) if root.exists() else []
+print("=== ADM launcher class source / ad call sites ===")
+if not files:
+    print("No Java source emitted for the launcher class.")
 for path in files:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        continue
-    found = [i for i, line in enumerate(lines) if pattern.search(line)]
-    if not found:
-        continue
+    lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
     print("CLASS:", path.relative_to(root))
+    matched = [i for i, line in enumerate(lines) if pattern.search(line)]
+    if not matched:
+        print("No direct ad SDK call in this class.")
     shown = set()
-    for i in found:
-        for n in range(max(0, i - 2), min(len(lines), i + 3)):
+    for i in matched:
+        for n in range(max(0, i - 3), min(len(lines), i + 4)):
             if n not in shown:
                 print(f"{n + 1}: {lines[n][:260]}")
                 shown.add(n)
-        count += 1
-        if count >= 120:
-            break
-    if count >= 120:
-        break
-if count == 0:
-    print("No explicit ad SDK calls found in com.dv.get; check other ADM-owned packages.")
-print("=== End ADM-owned ad call site report ===")
+print("=== End launcher class report ===")
 PY
-  else
-    echo "JADX could not decompile this source variant; continuing normal build."
-  fi
 else
   echo "JADX not configured; skipping ADM-owned ad call site analysis."
 fi
-
-[[ -f "$WORK/decoded/AndroidManifest.xml" ]] || {
-  echo "APKEditor did not produce AndroidManifest.xml."
-  exit 1
-}
-
-# Print the real ad configuration, not only SDK classes. Read-only.
-python3 - "$WORK/decoded" <<'PY'
-import re
-import sys
-import xml.etree.ElementTree as ET
-from pathlib import Path
-
-root = Path(sys.argv[1])
-manifest_path = root / "AndroidManifest.xml"
-android = "{http://schemas.android.com/apk/res/android}"
-print("=== App advertising configuration ===")
-try:
-    app = ET.parse(manifest_path).getroot().find("application")
-    for item in app.findall("meta-data"):
-        name = item.get(android + "name", "")
-        if re.search(r"ad|appodeal|applovin|mobileads", name, re.I):
-            print("manifest-meta:", name,
-                  "value=", item.get(android + "value"),
-                  "resource=", item.get(android + "resource"))
-except Exception as exc:
-    print("manifest metadata inspection failed:", exc)
-
-for path in sorted(root.rglob("*.xml")):
-    if path.name == "AndroidManifest.xml":
-        continue
-    try:
-        raw = path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        continue
-    for line in raw.splitlines():
-        if re.search(r"appodeal|applovin|ca-app-pub-|ad.?unit|ad.?key|advertis", line, re.I):
-            print(f"resource {path.relative_to(root)}:", line.strip()[:240])
-
-for dex in sorted((root / "dex").glob("classes*.dex")):
-    try:
-        raw = dex.read_bytes()
-    except OSError:
-        continue
-    chunks = [x.decode("ascii", "ignore") for x in re.findall(rb"[ -~]{5,}", raw)]
-    selected = set()
-    for value in chunks:
-        if re.search(r"appodeal|applovin|ca-app-pub-|ad.?unit|ad.?key|"
-                     r"com/dv/|com\.dv\.|com/appodeal/", value, re.I):
-            selected.add(value[:240])
-    print(f"DEX {dex.name}: {len(raw)} bytes; {len(selected)} relevant strings")
-    for value in sorted(selected)[:100]:
-        print("dex-config:", value)
-    ids = sorted(set(re.findall(
-        r"ca-app-pub-[0-9]{8,20}/[0-9]{5,25}", "\\n".join(chunks)
-    )))
-    for value in ids:
-        print("admob-unit-id:", value)
-print("=== End app advertising configuration ===")
-PY
 
 # Read-only inventory of advertising SDKs and placements already in the APK.
 # This diagnostic does not remove, disable, or alter advertising code.

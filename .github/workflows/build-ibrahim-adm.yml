@@ -45,7 +45,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y jq unzip
-          sdkmanager "build-tools;35.0.0" "platform-tools"
+          sdkmanager "build-tools;35.0.0" "platform-tools" "platforms;android-35"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
       - name: Install APKEditor
@@ -63,6 +63,8 @@ jobs:
           DOWNLOAD_URL: ${{ inputs.download_url || 'https://d.apkpure.net/b/XAPK/com.dv.adm?nc=arm64-v8a&sv=32&versionCode=140044' }}
           EXPECTED_SHA1: ${{ inputs.expected_sha1 || '0d93b3161f25286d66d4d7d598180acb4e3f3c43' }}
           EXPECTED_CERT_SHA1: "411186efe6ac291d8cdbdeada151ead25ba14f2e"
+          ARABIC_DOWNLOAD_URL: "https://d.apkpure.net/b/XAPK/com.dv.adm?nc=armeabi-v7a&sv=32&versionCode=140044"
+          EXPECTED_ARABIC_SHA1: "c0361342b0c7b017f75584ba4c0e19bbfd85fc2e"
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 --retry-all-errors "$DOWNLOAD_URL" -o "$RUNNER_TEMP/adm-source.xapk"
@@ -91,10 +93,31 @@ jobs:
             echo "Verified official ADM signer: $(basename "$apk")"
           done
 
+          echo "Downloading the same ADM 14.0.44 Arabic language split..."
+          curl --fail --location --retry 3 --retry-all-errors "$ARABIC_DOWNLOAD_URL" -o "$RUNNER_TEMP/adm-arabic-source.xapk"
+          echo "$EXPECTED_ARABIC_SHA1  $RUNNER_TEMP/adm-arabic-source.xapk" | sha1sum --check -
+
+          mkdir -p "$RUNNER_TEMP/adm-arabic"
+          unzip -q "$RUNNER_TEMP/adm-arabic-source.xapk" -d "$RUNNER_TEMP/adm-arabic"
+          ARABIC_SPLIT="$(find "$RUNNER_TEMP/adm-arabic" -type f -iname 'config.ar.apk' -print -quit)"
+          test -n "$ARABIC_SPLIT" || { echo "Arabic config.ar split was not found in the language package."; exit 1; }
+
+          apksigner verify --verbose "$ARABIC_SPLIT" >/dev/null
+          ARABIC_CERT_SHA1="$(apksigner verify --print-certs "$ARABIC_SPLIT" 2>&1 | \
+            grep -i 'certificate SHA-1 digest:' | head -n1 | \
+            sed -E 's/.*digest: *//' | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          if [[ "$ARABIC_CERT_SHA1" != "$EXPECTED_CERT_SHA1" ]]; then
+            echo "Unexpected signer on Arabic split: $ARABIC_CERT_SHA1"
+            exit 1
+          fi
+
+          cp "$ARABIC_SPLIT" "$RUNNER_TEMP/adm-xapk/config.ar.apk"
+          echo "Added Arabic language split signed by the official ADM certificate."
+
       - name: Merge Android split package into one APK
         run: |
           set -euo pipefail
-          java -jar "$RUNNER_TEMP/APKEditor.jar" m             -i "$RUNNER_TEMP/adm-source.xapk"             -o "$RUNNER_TEMP/ADM-14.0.44-merged.apk"             -validate-modules
+          java -jar "$RUNNER_TEMP/APKEditor.jar" m -i "$RUNNER_TEMP/adm-xapk" -o "$RUNNER_TEMP/ADM-14.0.44-merged.apk" -validate-modules
 
           test -s "$RUNNER_TEMP/ADM-14.0.44-merged.apk"
           echo "Merged APK created; the resource decode and identity checks run in the rebuild step."
@@ -128,7 +151,7 @@ jobs:
             "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ibrahim ADM 14.0.44 (ARM64) - Build ${GITHUB_RUN_NUMBER}" \
-            --notes "Private personal build for Oppo Reno 8Z / Android 14. Source ADM 14.0.44. Only the displayed Android application label was changed. This build does not unlock Pro or remove ads. Re-signed with a temporary test key; it cannot update the Play Store-signed ADM installation." \
+            --notes "Private personal build for Oppo Reno 8Z / Android 14. Source ADM 14.0.44 ARM64 plus the official Arabic language split. Adds an Arabic first-run welcome screen and selects Arabic app language. Does not remove ads or unlock paid Pro features. Re-signed with a temporary test key; it cannot update the Play Store-signed ADM installation."
 
           echo "Private release created:"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets

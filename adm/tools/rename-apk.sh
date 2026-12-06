@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Resource-only app-label customization.
+# Resource-safe app label customization for a personal test APK.
 # Requires Java, APKEditor 1.4.9, and Android build-tools (zipalign + apksigner).
 # Does not patch ads, billing, subscriptions, DRM, or integrity checks.
 
@@ -25,57 +25,42 @@ command -v apksigner >/dev/null || { echo "Missing Android build-tools (apksigne
 rm -rf "$WORK"
 mkdir -p "$WORK"
 
-echo "Decoding resources with APKEditor..."
-java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -i "$INPUT" -o "$WORK/decoded" -dex
+echo "Decoding ADM resources and manifest with APKEditor..."
+java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -dex -i "$INPUT" -o "$WORK/decoded"
 
 [[ -f "$WORK/decoded/AndroidManifest.xml" ]] || {
   echo "APKEditor did not produce AndroidManifest.xml."
   exit 1
 }
 
-APP_LABEL="$APP_LABEL" python3 - "$WORK/decoded" <<'PY'
+APP_LABEL="$APP_LABEL" python3 - "$WORK/decoded/AndroidManifest.xml" <<'PY'
 import os
 import sys
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
-root = Path(sys.argv[1])
-manifest_path = root / "AndroidManifest.xml"
-manifest = ET.parse(manifest_path).getroot()
+path = sys.argv[1]
+android_uri = "http://schemas.android.com/apk/res/android"
+android_ns = "{" + android_uri + "}"
+ET.register_namespace("android", android_uri)
+
+tree = ET.parse(path)
+manifest = tree.getroot()
 
 if manifest.get("package") != "com.dv.adm":
     raise SystemExit(f"Unexpected package identity: {manifest.get('package')!r}")
 
-android_ns = "{http://schemas.android.com/apk/res/android}"
 version_code = manifest.get(android_ns + "versionCode")
 if version_code != "140044":
     raise SystemExit(f"Unexpected ADM version code: {version_code!r}; expected 140044")
 
-changed = []
-for path in root.rglob("*.xml"):
-    if path == manifest_path:
-        continue
-    try:
-        tree = ET.parse(path)
-    except (ET.ParseError, OSError):
-        continue
+application = manifest.find("application")
+if application is None:
+    raise SystemExit("The Android manifest does not contain an application element.")
 
-    dirty = False
-    for node in tree.getroot().iter():
-        if node.tag.rsplit("}", 1)[-1] == "string" and node.get("name") == "app_name":
-            node.text = os.environ["APP_LABEL"]
-            dirty = True
-
-    if dirty:
-        tree.write(path, encoding="utf-8", xml_declaration=True)
-        changed.append(str(path))
-
-if not changed:
-    raise SystemExit("Could not find an app_name string resource; stopping without guessing.")
-
-print("Updated app label in:")
-for path in changed:
-    print(" -", path)
+old_label = application.get(android_ns + "label", "(not set)")
+application.set(android_ns + "label", os.environ["APP_LABEL"])
+tree.write(path, encoding="utf-8", xml_declaration=True)
+print(f"Changed application label from {old_label!r} to {os.environ['APP_LABEL']!r}")
 PY
 
 echo "Rebuilding standalone APK..."
@@ -101,38 +86,26 @@ apksigner sign --ks "$KEYSTORE" --ks-key-alias "$ALIAS" \
   --out "$OUT" "$WORK/aligned.apk"
 apksigner verify --verbose "$OUT"
 
-echo "Re-checking the final signed APK..."
-java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -i "$OUT" -o "$WORK/final-check" -dex
-APP_LABEL="$APP_LABEL" python3 - "$WORK/final-check" <<'PY'
+echo "Verifying final APK with APKEditor..."
+java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -dex -i "$OUT" -o "$WORK/final-check"
+
+APP_LABEL="$APP_LABEL" python3 - "$WORK/final-check/AndroidManifest.xml" <<'PY'
 import os
 import sys
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
-root = Path(sys.argv[1])
-manifest = ET.parse(root / "AndroidManifest.xml").getroot()
 android_ns = "{http://schemas.android.com/apk/res/android}"
+root = ET.parse(sys.argv[1]).getroot()
 
-if manifest.get("package") != "com.dv.adm":
+if root.get("package") != "com.dv.adm":
     raise SystemExit("Final APK package identity check failed.")
-if manifest.get(android_ns + "versionCode") != "140044":
+if root.get(android_ns + "versionCode") != "140044":
     raise SystemExit("Final APK version code check failed.")
 
-found = False
-for path in root.rglob("*.xml"):
-    if path.name == "AndroidManifest.xml":
-        continue
-    try:
-        tree = ET.parse(path)
-    except (ET.ParseError, OSError):
-        continue
-    for node in tree.getroot().iter():
-        if node.tag.rsplit("}", 1)[-1] == "string" and node.get("name") == "app_name":
-            if (node.text or "").strip() == os.environ["APP_LABEL"]:
-                found = True
+application = root.find("application")
+if application is None or application.get(android_ns + "label") != os.environ["APP_LABEL"]:
+    raise SystemExit("Final APK application label verification failed.")
 
-if not found:
-    raise SystemExit("Final APK app label verification failed.")
 print("Final APK verified: package com.dv.adm, version 140044, label " + os.environ["APP_LABEL"])
 PY
 

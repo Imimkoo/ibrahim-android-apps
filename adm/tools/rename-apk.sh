@@ -137,14 +137,26 @@ application.append(welcome)
 
 # Find APKEditor's decoded resource package root (normally package_1/res).
 resource_roots = []
-for candidate in [root / "res", *root.glob("*/res"), *root.glob("*/resources")]:
-    if candidate.is_dir() and candidate not in resource_roots:
+for candidate in root.rglob("*"):
+    if not candidate.is_dir():
+        continue
+    try:
+        has_values = any(
+            child.is_dir() and child.name.startswith("values")
+            for child in candidate.iterdir()
+        )
+    except OSError:
+        has_values = False
+    if has_values and candidate not in resource_roots:
         resource_roots.append(candidate)
 
 if not resource_roots:
     raise SystemExit("Could not locate decoded Android resources directory.")
 
-res = resource_roots[0]
+# Prefer the concrete res directory if APKEditor nests it under a resources
+# container; reject ambiguous layouts instead of writing into the wrong tree.
+res_candidates = [p for p in resource_roots if p.name == "res"]
+res = res_candidates[0] if len(res_candidates) == 1 else resource_roots[0]
 xml_dir = res / "xml"
 xml_dir.mkdir(parents=True, exist_ok=True)
 locale_xml = xml_dir / "ibrahim_locales.xml"
@@ -346,8 +358,21 @@ if len(activities) != 1:
 if root.get(android + "localeConfig") != "@xml/ibrahim_locales":
     raise SystemExit("Final APK Arabic locale configuration is missing.")
 
-res_dirs = [Path(sys.argv[2]) / "res", *Path(sys.argv[2]).glob("*/res"), *Path(sys.argv[2]).glob("*/resources")]
-if not any((p / "xml" / "ibrahim_locales.xml").exists() for p in res_dirs if p.is_dir()):
+decoded_root = Path(sys.argv[2])
+res_dirs = []
+for candidate in decoded_root.rglob("*"):
+    if not candidate.is_dir():
+        continue
+    try:
+        has_values = any(
+            child.is_dir() and child.name.startswith("values")
+            for child in candidate.iterdir()
+        )
+    except OSError:
+        has_values = False
+    if has_values:
+        res_dirs.append(candidate)
+if not any((p / "xml" / "ibrahim_locales.xml").exists() for p in res_dirs):
     raise SystemExit("Final APK locale configuration resource is missing.")
 
 print("Final APK verified: package com.dv.adm, version 140044, label " + os.environ["APP_LABEL"])

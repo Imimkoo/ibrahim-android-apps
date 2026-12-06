@@ -108,6 +108,60 @@ for name in sorted(classes)[:260]:
     print("APP-CLASS:", name)
 print("APP-CLASS-COUNT:", len(classes))
 PY
+
+  # Inspect the app-level Application, settings screen, and drawer classes.
+  # Each pass targets one app-owned class so unrelated SDK failures do not
+  # prevent inspection of the code we need to change.
+  for TARGET_CLASS in \
+      com.dv.get.AApp \
+      com.dv.get.Pref \
+      com.dv.get.all.support.drawer.a \
+      com.dv.get.all.support.drawer.b \
+      com.dv.get.all.MyActivity; do
+    TARGET_SAFE="${TARGET_CLASS//./_}"
+    TARGET_DIR="$WORK/jadx-target-$TARGET_SAFE"
+    TARGET_LOG="$WORK/jadx-target-$TARGET_SAFE.log"
+    echo "Inspecting ADM class: $TARGET_CLASS"
+    if timeout 45s "$JADX_BIN" --no-res --show-bad-code \
+        --decompilation-mode simple --threads-count 2 \
+        --single-class "$TARGET_CLASS" \
+        -d "$TARGET_DIR" "$INPUT" >"$TARGET_LOG" 2>&1; then
+      echo "JADX class extraction succeeded: $TARGET_CLASS"
+    else
+      echo "JADX class extraction returned diagnostics: $TARGET_CLASS"
+      tail -n 12 "$TARGET_LOG" || true
+    fi
+
+    python3 - "$TARGET_CLASS" "$TARGET_DIR" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+target, root = sys.argv[1], Path(sys.argv[2])
+pattern = re.compile(
+    r"Appodeal|AppLovin|MobileAds|Interstitial|Rewarded|Banner|NativeAd|"
+    r"adType|adunit|adUnit|adsEnabled|showAd|hideAd|loadAd|cache\(|"
+    r"onCreate|onResume|onPause|onStart|onStop|Drawer|menu|"
+    r"ads|advertis|initialize|init\(",
+    re.IGNORECASE,
+)
+files = sorted(root.rglob("*.java")) if root.exists() else []
+print("=== TARGET CLASS REPORT:", target, "===")
+if not files:
+    print("No source file emitted.")
+for path in files:
+    lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    print("SOURCE:", path.relative_to(root), "lines:", len(lines))
+    found = [i for i, line in enumerate(lines) if pattern.search(line)]
+    shown = set()
+    for i in found[:90]:
+        for n in range(max(0, i - 2), min(len(lines), i + 3)):
+            if n not in shown:
+                print(f"{n + 1}: {lines[n][:260]}")
+                shown.add(n)
+print("=== END TARGET CLASS REPORT ===")
+PY
+  done
 else
   echo "JADX not configured; skipping ADM-owned ad call site analysis."
 fi

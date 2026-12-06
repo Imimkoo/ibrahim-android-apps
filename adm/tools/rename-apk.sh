@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Resource-safe app label customization for a personal test APK.
-# Requires Java, APKEditor 1.4.9, and Android build-tools (zipalign + apksigner).
-# Does not patch ads, billing, subscriptions, DRM, or integrity checks.
+# Personal UI customization:
+# - application label: Ibrahim ADM
+# - Arabic app locale (Android 13+)
+# - one-time Arabic welcome screen
+# Does not patch advertising, billing, Pro entitlements, DRM, or integrity checks.
 
 if [[ $# -lt 2 ]]; then
   echo "Usage: $0 input.apk 'Ibrahim ADM'"
@@ -13,13 +15,18 @@ fi
 INPUT="$(realpath "$1")"
 APP_LABEL="$2"
 WORK="${WORK_DIR:-$PWD/adm-work}"
-OUT="${OUTPUT_APK:-$PWD/Ibrahim-ADM-resource-only.apk}"
+OUT="${OUTPUT_APK:-$PWD/Ibrahim-ADM-customized.apk}"
 APKEDITOR_JAR="${APKEDITOR_JAR:-${RUNNER_TEMP:-/tmp}/APKEditor.jar}"
+ANDROID_JAR="${ANDROID_JAR:-${ANDROID_HOME:-}/platforms/android-35/android.jar}"
+BUILD_TOOLS="${BUILD_TOOLS:-${ANDROID_HOME:-}/build-tools/35.0.0}"
 
 command -v java >/dev/null || { echo "Missing Java"; exit 1; }
+command -v javac >/dev/null || { echo "Missing javac"; exit 1; }
 command -v zipalign >/dev/null || { echo "Missing Android build-tools (zipalign)"; exit 1; }
 command -v apksigner >/dev/null || { echo "Missing Android build-tools (apksigner)"; exit 1; }
 [[ -f "$APKEDITOR_JAR" ]] || { echo "APKEditor JAR not found: $APKEDITOR_JAR"; exit 1; }
+[[ -f "$ANDROID_JAR" ]] || { echo "Android platform android.jar not found: $ANDROID_JAR"; exit 1; }
+[[ -x "$BUILD_TOOLS/d8" ]] || { echo "D8 compiler not found: $BUILD_TOOLS/d8"; exit 1; }
 [[ -f "$INPUT" ]] || { echo "Input APK not found: $INPUT"; exit 1; }
 
 rm -rf "$WORK"
@@ -33,39 +40,251 @@ java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -dex -i "$INPUT" -o "$WORK/decoded"
   exit 1
 }
 
-APP_LABEL="$APP_LABEL" python3 - "$WORK/decoded/AndroidManifest.xml" <<'PY'
-import os
+python3 - "$WORK/decoded" "$WORK/original-launcher.txt" "$APP_LABEL" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
-path = sys.argv[1]
-android_uri = "http://schemas.android.com/apk/res/android"
-android_ns = "{" + android_uri + "}"
-ET.register_namespace("android", android_uri)
+root = Path(sys.argv[1])
+manifest_path = root / "AndroidManifest.xml"
+launcher_out = Path(sys.argv[2])
+label = sys.argv[3]
 
-tree = ET.parse(path)
+ANDROID_URI = "http://schemas.android.com/apk/res/android"
+ANDROID = "{" + ANDROID_URI + "}"
+ET.register_namespace("android", ANDROID_URI)
+
+tree = ET.parse(manifest_path)
 manifest = tree.getroot()
 
-if manifest.get("package") != "com.dv.adm":
-    raise SystemExit(f"Unexpected package identity: {manifest.get('package')!r}")
+package = manifest.get("package")
+if package != "com.dv.adm":
+    raise SystemExit(f"Unexpected package identity: {package!r}")
 
-version_code = manifest.get(android_ns + "versionCode")
-if version_code != "140044":
-    raise SystemExit(f"Unexpected ADM version code: {version_code!r}; expected 140044")
+if manifest.get(ANDROID + "versionCode") != "140044":
+    raise SystemExit("Unexpected ADM version code; expected 140044.")
 
 application = manifest.find("application")
 if application is None:
-    raise SystemExit("The Android manifest does not contain an application element.")
+    raise SystemExit("Manifest has no application element.")
 
-old_label = application.get(android_ns + "label", "(not set)")
-application.set(android_ns + "label", os.environ["APP_LABEL"])
-tree.write(path, encoding="utf-8", xml_declaration=True)
-print(f"Changed application label from {old_label!r} to {os.environ['APP_LABEL']!r}")
+def full_class_name(name):
+    if not name:
+        raise SystemExit("Launcher component has no android:name.")
+    if name.startswith("."):
+        return package + name
+    if "." not in name:
+        return package + "." + name
+    return name
+
+launchers = []
+for component in list(application):
+    if component.tag.rsplit("}", 1)[-1] not in ("activity", "activity-alias"):
+        continue
+    for intent_filter in list(component):
+        if intent_filter.tag.rsplit("}", 1)[-1] != "intent-filter":
+            continue
+        actions = {
+            child.get(ANDROID + "name")
+            for child in list(intent_filter)
+            if child.tag.rsplit("}", 1)[-1] == "action"
+        }
+        categories = {
+            child.get(ANDROID + "name")
+            for child in list(intent_filter)
+            if child.tag.rsplit("}", 1)[-1] == "category"
+        }
+        if "android.intent.action.MAIN" in actions and "android.intent.category.LAUNCHER" in categories:
+            launchers.append((component, intent_filter))
+
+if len(launchers) != 1:
+    raise SystemExit(f"Expected exactly one original launcher component; found {len(launchers)}.")
+
+original_component, launcher_filter = launchers[0]
+original_launcher = full_class_name(original_component.get(ANDROID + "name"))
+launcher_out.write_text(original_launcher, encoding="utf-8")
+original_component.remove(launcher_filter)
+
+application.set(ANDROID + "label", label)
+manifest.set(ANDROID + "localeConfig", "@xml/ibrahim_locales")
+
+# Keep the original launcher activity intact; route the launcher icon through
+# a small first-run activity that opens the original screen after confirmation.
+welcome = ET.Element("activity", {
+    ANDROID + "name": ".IbrahimWelcomeActivity",
+    ANDROID + "exported": "true",
+    ANDROID + "label": label,
+})
+intent_filter = ET.SubElement(welcome, "intent-filter")
+ET.SubElement(intent_filter, "action", {
+    ANDROID + "name": "android.intent.action.MAIN",
+})
+ET.SubElement(intent_filter, "category", {
+    ANDROID + "name": "android.intent.category.LAUNCHER",
+})
+application.append(welcome)
+
+# Find APKEditor's decoded resource package root (normally package_1/res).
+resource_roots = []
+for candidate in [root / "res", *root.glob("*/res"), *root.glob("*/resources")]:
+    if candidate.is_dir() and candidate not in resource_roots:
+        resource_roots.append(candidate)
+
+if not resource_roots:
+    raise SystemExit("Could not locate decoded Android resources directory.")
+
+res = resource_roots[0]
+xml_dir = res / "xml"
+xml_dir.mkdir(parents=True, exist_ok=True)
+locale_xml = xml_dir / "ibrahim_locales.xml"
+locale_root = ET.Element("locale-config", {"xmlns:android": ANDROID_URI})
+ET.SubElement(locale_root, "locale", {ANDROID + "name": "ar"})
+ET.ElementTree(locale_root).write(locale_xml, encoding="utf-8", xml_declaration=True)
+
+tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+print("Original launcher:", original_launcher)
+print("Added one-time welcome launcher and Arabic locale configuration.")
+print("Resource root:", res)
 PY
+
+ORIGINAL_LAUNCHER="$(cat "$WORK/original-launcher.txt")"
+
+echo "Compiling the one-time Arabic welcome activity..."
+mkdir -p "$WORK/welcome-src/com/dv/adm" "$WORK/welcome-classes" "$WORK/welcome-dex"
+cat > "$WORK/welcome-src/com/dv/adm/IbrahimWelcomeActivity.java" <<'JAVA'
+package com.dv.adm;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.LocaleList;
+import java.lang.reflect.Method;
+
+public final class IbrahimWelcomeActivity extends Activity {
+    private static final String PREFS = "ibrahim_adm_customization";
+    private static final String WELCOME_DONE = "welcome_done";
+    private static final String ARABIC_SET = "arabic_locale_set";
+    private static final String ORIGINAL_LAUNCHER = "__ORIGINAL_LAUNCHER__";
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+
+        if (!prefs.getBoolean(ARABIC_SET, false)) {
+            prefs.edit().putBoolean(ARABIC_SET, true).apply();
+            setArabicAppLocale();
+        }
+
+        if (prefs.getBoolean(WELCOME_DONE, false)) {
+            openOriginalScreen(prefs, false);
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+            .setTitle("مرحبًا إبراهيم")
+            .setMessage("مرحبًا إبراهيم، ابدأ العمل")
+            .setCancelable(false)
+            .setPositiveButton("ابدأ العمل", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    openOriginalScreen(prefs, true);
+                }
+            })
+            .show();
+    }
+
+    private void setArabicAppLocale() {
+        if (Build.VERSION.SDK_INT < 33) {
+            return;
+        }
+        try {
+            Object manager = getSystemService("locale");
+            if (manager == null) return;
+            Class<?> managerClass = Class.forName("android.app.LocaleManager");
+            Method setter = managerClass.getMethod("setApplicationLocales", LocaleList.class);
+            setter.invoke(manager, LocaleList.forLanguageTags("ar"));
+        } catch (Exception ignored) {
+            // The welcome itself remains Arabic; the app will use its resource fallback.
+        }
+    }
+
+    private void openOriginalScreen(SharedPreferences prefs, boolean markDone) {
+        try {
+            Intent intent = new Intent();
+            intent.setClassName(getPackageName(), ORIGINAL_LAUNCHER);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(intent);
+            if (markDone) {
+                prefs.edit().putBoolean(WELCOME_DONE, true).apply();
+            }
+            finish();
+        } catch (Exception error) {
+            new AlertDialog.Builder(this)
+                .setTitle("تعذر فتح ADM")
+                .setMessage("لم أتمكن من فتح الشاشة الرئيسية. أعد تشغيل التطبيق.")
+                .setPositiveButton("حسنًا", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        finish();
+                    }
+                })
+                .show();
+        }
+    }
+}
+JAVA
+
+ORIGINAL_LAUNCHER="$ORIGINAL_LAUNCHER" python3 - "$WORK/welcome-src/com/dv/adm/IbrahimWelcomeActivity.java" <<'PY'
+import os, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text(encoding="utf-8")
+name = os.environ["ORIGINAL_LAUNCHER"]
+if not name or "__ORIGINAL_LAUNCHER__" not in s:
+    raise SystemExit("Could not insert original launcher name.")
+p.write_text(s.replace("__ORIGINAL_LAUNCHER__", name), encoding="utf-8")
+PY
+
+javac -encoding UTF-8 -source 8 -target 8 \
+  -bootclasspath "$ANDROID_JAR" \
+  -d "$WORK/welcome-classes" \
+  "$WORK/welcome-src/com/dv/adm/IbrahimWelcomeActivity.java"
+
+"$BUILD_TOOLS/d8" --min-api 29 --lib "$ANDROID_JAR" \
+  --output "$WORK/welcome-dex" \
+  $(find "$WORK/welcome-classes" -type f -name '*.class' | sort)
+
+[[ -f "$WORK/welcome-dex/classes.dex" ]] || {
+  echo "D8 did not produce classes.dex for the welcome activity."
+  exit 1
+}
+
+# APKEditor was asked to copy the original dex files unchanged. Add the new
+# standalone dex file after the highest existing classesN.dex entry.
+MAX_DEX=1
+while IFS= read -r dex_file; do
+  base="$(basename "$dex_file")"
+  if [[ "$base" == "classes.dex" ]]; then
+    number=1
+  else
+    number="$(sed -E 's/^classes([0-9]+)\.dex$/\1/' <<< "$base")"
+  fi
+  if [[ "$number" =~ ^[0-9]+$ ]] && (( number > MAX_DEX )); then
+    MAX_DEX="$number"
+  fi
+done < <(find "$WORK/decoded" -maxdepth 1 -type f -name 'classes*.dex' | sort)
+
+NEXT_DEX=$((MAX_DEX + 1))
+cp "$WORK/welcome-dex/classes.dex" "$WORK/decoded/classes${NEXT_DEX}.dex"
+echo "Added welcome activity as classes${NEXT_DEX}.dex"
 
 echo "Rebuilding standalone APK..."
 java -Xmx4g -jar "$APKEDITOR_JAR" b -i "$WORK/decoded" -o "$WORK/rebuilt-unsigned.apk"
-
 zipalign -f -p 4 "$WORK/rebuilt-unsigned.apk" "$WORK/aligned.apk"
 
 KEYSTORE="${KEYSTORE:-$PWD/adm-test-key.jks}"
@@ -89,25 +308,41 @@ apksigner verify --verbose "$OUT"
 echo "Verifying final APK with APKEditor..."
 java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -dex -i "$OUT" -o "$WORK/final-check"
 
-APP_LABEL="$APP_LABEL" python3 - "$WORK/final-check/AndroidManifest.xml" <<'PY'
+APP_LABEL="$APP_LABEL" python3 - "$WORK/final-check/AndroidManifest.xml" "$WORK/final-check" <<'PY'
 import os
 import sys
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
-android_ns = "{http://schemas.android.com/apk/res/android}"
+android = "{http://schemas.android.com/apk/res/android}"
 root = ET.parse(sys.argv[1]).getroot()
-
 if root.get("package") != "com.dv.adm":
     raise SystemExit("Final APK package identity check failed.")
-if root.get(android_ns + "versionCode") != "140044":
+if root.get(android + "versionCode") != "140044":
     raise SystemExit("Final APK version code check failed.")
 
 application = root.find("application")
-if application is None or application.get(android_ns + "label") != os.environ["APP_LABEL"]:
+if application is None or application.get(android + "label") != os.environ["APP_LABEL"]:
     raise SystemExit("Final APK application label verification failed.")
 
+activities = [
+    x for x in list(application)
+    if x.tag.rsplit("}", 1)[-1] == "activity"
+    and x.get(android + "name") == ".IbrahimWelcomeActivity"
+]
+if len(activities) != 1:
+    raise SystemExit("Final APK welcome activity is missing.")
+if root.get(android + "localeConfig") != "@xml/ibrahim_locales":
+    raise SystemExit("Final APK Arabic locale configuration is missing.")
+
+res_dirs = [Path(sys.argv[2]) / "res", *Path(sys.argv[2]).glob("*/res"), *Path(sys.argv[2]).glob("*/resources")]
+if not any((p / "xml" / "ibrahim_locales.xml").exists() for p in res_dirs if p.is_dir()):
+    raise SystemExit("Final APK locale configuration resource is missing.")
+
 print("Final APK verified: package com.dv.adm, version 140044, label " + os.environ["APP_LABEL"])
+print("Welcome activity and Arabic locale configuration are present.")
 PY
 
 echo "Created: $OUT"
+echo "Paid Pro features, advertising, billing, DRM, and license checks were not modified."
 echo "A re-signed APK cannot update the developer-signed ADM installation."

@@ -114,6 +114,8 @@ PY
   # prevent inspection of the code we need to change.
   for TARGET_CLASS in \
       com.dv.get.AApp \
+      com.dv.get.Web \
+      com.dv.get.Main \
       com.dv.get.Pref \
       com.dv.get.all.support.drawer.a \
       com.dv.get.all.support.drawer.b \

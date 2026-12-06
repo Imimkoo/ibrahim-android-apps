@@ -35,6 +35,59 @@ mkdir -p "$WORK"
 echo "Decoding ADM resources and manifest with APKEditor..."
 java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -dex -i "$INPUT" -o "$WORK/decoded"
 
+# Inspect ADM-owned source call sites before changing ad visibility.
+# Read-only decompilation; it does not modify the APK.
+if [[ -n "\${JADX_BIN:-}" && -x "\${JADX_BIN}" ]]; then
+  echo "Decompiling ADM code for ad placement analysis..."
+  if "$JADX_BIN" --no-res --show-bad-code -d "$WORK/jadx" "$INPUT" >/dev/null 2>&1; then
+    python3 - "$WORK/jadx/sources/com/dv/get" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+pattern = re.compile(
+    r"Appodeal|AppLovin|MobileAds|InterstitialAd|RewardedAd|"
+    r"AdView|BannerView|NativeAd|Mrec|loadAd|showAd|cache\\(",
+    re.IGNORECASE,
+)
+if not root.exists():
+    print("ADM package source folder not found in JADX output:", root)
+    raise SystemExit(0)
+files = sorted(root.rglob("*.java"))
+count = 0
+print("=== ADM-owned ad initialization / display call sites ===")
+for path in files:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        continue
+    found = [i for i, line in enumerate(lines) if pattern.search(line)]
+    if not found:
+        continue
+    print("CLASS:", path.relative_to(root))
+    shown = set()
+    for i in found:
+        for n in range(max(0, i - 2), min(len(lines), i + 3)):
+            if n not in shown:
+                print(f"{n + 1}: {lines[n][:260]}")
+                shown.add(n)
+        count += 1
+        if count >= 120:
+            break
+    if count >= 120:
+        break
+if count == 0:
+    print("No explicit ad SDK calls found in com.dv.get; check other ADM-owned packages.")
+print("=== End ADM-owned ad call site report ===")
+PY
+  else
+    echo "JADX could not decompile this source variant; continuing normal build."
+  fi
+else
+  echo "JADX not configured; skipping ADM-owned ad call site analysis."
+fi
+
 [[ -f "$WORK/decoded/AndroidManifest.xml" ]] || {
   echo "APKEditor did not produce AndroidManifest.xml."
   exit 1

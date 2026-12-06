@@ -21,9 +21,11 @@ The workflow verifies both archive checksums and the official signing certificat
 
 - Application label: **Ibrahim ADM**.
 - Android 13+ per-app language is set to **Arabic** on first launch, using the official Arabic resource split.
-- A first-run welcome dialog appears once: **«مرحبًا إبراهيم، ابدأ العمل»**.
+- A first-run welcome dialog appears once: **«مرحبًا إبراهيم»** with **«كل الحب ❤️»**.
 - Tapping **«ابدأ العمل»** opens the original ADM launcher activity. Later launches skip the welcome dialog.
-- The build does **not** remove ads, unlock Pro features, bypass billing, or alter license/integrity checks.
+- Removes AdMob application-ID and optimization metadata. Static inspection found no active app-owned ad initialization or placements; dormant mediation SDK classes may remain bundled.
+- Adds **«حول»** to ADM's main options menu. Its page displays **«كل الحب صنع من ابراهيم»**.
+- Does not unlock Pro features, bypass billing, or alter license/integrity checks.
 
 ## Build and release
 

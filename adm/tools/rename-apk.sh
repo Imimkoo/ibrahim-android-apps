@@ -166,6 +166,62 @@ for path in files:
 print("=== END TARGET CLASS REPORT ===")
 PY
   done
+
+  # A full-pass decompile may fail on unrelated SDK methods, but JADX often
+  # leaves useful app-owned sources behind. Always inspect partial output.
+  echo "Running a best-effort full DEX source scan for app-owned ad call sites..."
+  FULL_DIR="$WORK/jadx-full"
+  FULL_LOG="$WORK/jadx-full.log"
+  timeout 150s "$JADX_BIN" --no-res --show-bad-code \
+      --decompilation-mode simple --threads-count 2 \
+      -d "$FULL_DIR" "$INPUT" >"$FULL_LOG" 2>&1 || true
+  echo "Full JADX log tail:"
+  tail -n 24 "$FULL_LOG" || true
+
+  python3 - "$FULL_DIR" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+pattern = re.compile(
+    r"Appodeal|com\.google\.android\.gms\.ads|MobileAds|AdView|"
+    r"AdLoader|AdRequest|AppLovin|MaxAd|InterstitialAd|RewardedAd|"
+    r"NativeAd|Mrec|adView|adUnit|loadAd|show\(",
+    re.IGNORECASE,
+)
+files = []
+if root.exists():
+    for p in root.rglob("*.java"):
+        rel = p.relative_to(root).as_posix()
+        if rel.startswith(("sources/defpackage/", "sources/com/dv/get/")):
+            files.append(p)
+hits = 0
+print("=== APP-OWNED AD SDK REFERENCES (FULL/PARTIAL DEX SCAN) ===")
+for path in sorted(files):
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        continue
+    indexes = [i for i, line in enumerate(lines) if pattern.search(line)]
+    if not indexes:
+        continue
+    print("OWNER CLASS:", path.relative_to(root))
+    shown = set()
+    for i in indexes:
+        for n in range(max(0, i - 3), min(len(lines), i + 4)):
+            if n not in shown:
+                print(f"{n + 1}: {lines[n][:260]}")
+                shown.add(n)
+        hits += 1
+        if hits >= 160:
+            break
+    if hits >= 160:
+        break
+if hits == 0:
+    print("No direct Appodeal/AdMob/AppLovin show calls found in the main app source folders.")
+print("=== END APP-OWNED AD SDK REFERENCES ===")
+PY
 else
   echo "JADX not configured; skipping ADM-owned ad call site analysis."
 fi

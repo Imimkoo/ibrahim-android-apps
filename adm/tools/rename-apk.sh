@@ -137,7 +137,6 @@ application.append(welcome)
 tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
 print("Original launcher:", original_launcher)
 print("Added one-time welcome launcher.")
-print("Resource root:", res)
 PY
 
 ORIGINAL_LAUNCHER="$(cat "$WORK/original-launcher.txt")"

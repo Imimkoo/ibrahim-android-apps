@@ -169,6 +169,46 @@ print("=== END TARGET CLASS REPORT ===")
 PY
   done
 
+  # Inspect the browser class' Appodeal type import and all of its uses.
+  WEB_SOURCE="$WORK/jadx-target-com_dv_get_Web/sources/com/dv/get/Web.java"
+  if [[ -f "$WEB_SOURCE" ]]; then
+    python3 - "$WEB_SOURCE" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+print("=== WEB CLASS: FIELD TYPES, METHODS AND AD-RELATED LOGIC ===")
+print("SOURCE LINES:", len(lines))
+print("--- Class header and fields ---")
+for n, line in enumerate(lines[:300], 1):
+    if n <= 60 or re.search(r"^\s*(public|private|protected)\s+(static\s+)?(final\s+)?[A-Za-z_$][\w.$<>?\[\]]*\s+[A-Za-z_$][\w$]*\s*(=|;)", line):
+        print(f"{n}: {line[:260]}")
+print("--- All method declarations ---")
+for n, line in enumerate(lines, 1):
+    if re.search(r"^\s*(public|private|protected)\s+(static\s+)?[^=;]+\([^;]*\)\s*(throws [^{]+)?\{?\s*$", line):
+        print(f"{n}: {line[:260]}")
+print("--- Appodeal type and ad-related references ---")
+pattern = re.compile(
+    r"com\.appodeal|\bi\s+[A-Za-z_$][\w$]*|\bi\s*\.|"
+    r"Appodeal|banner|adUnit|adunit|loadAd|showAd|cacheAd|"
+    r"Interstitial|Rewarded|NativeAd|AdView|Mrec",
+    re.IGNORECASE,
+)
+found = [i for i, line in enumerate(lines) if pattern.search(line)]
+shown = set()
+for i in found:
+    for n in range(max(0, i - 2), min(len(lines), i + 3)):
+        if n not in shown:
+            print(f"{n + 1}: {lines[n][:280]}")
+            shown.add(n)
+print("--- END WEB CLASS REPORT ---")
+PY
+  else
+    echo "Web.java source unavailable for the targeted class report."
+  fi
+
   # A full-pass decompile may fail on unrelated SDK methods, but JADX often
   # leaves useful app-owned sources behind. Always inspect partial output.
   echo "Running a best-effort full DEX source scan for app-owned ad call sites..."

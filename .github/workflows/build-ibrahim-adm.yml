@@ -20,7 +20,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -112,10 +112,24 @@ jobs:
           apksigner verify --verbose "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk"
           sha256sum "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk"
 
-      - name: Upload installable APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Ibrahim-ADM-14.0.44-ARM64-APK
-          path: ${{ runner.temp }}/Ibrahim-ADM-14.0.44.apk
-          if-no-files-found: error
-          retention-days: 30
+      - name: Publish private GitHub release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          command -v gh >/dev/null || {
+            sudo apt-get update
+            sudo apt-get install -y gh
+          }
+          gh --version
+
+          TAG="ibrahim-adm-v14.0.44-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Ibrahim ADM 14.0.44 (ARM64) - Build ${GITHUB_RUN_NUMBER}" \
+            --notes "Private personal build for Oppo Reno 8Z / Android 14. Source ADM 14.0.44. Only the displayed Android application label was changed. This build does not unlock Pro or remove ads. Re-signed with a temporary test key; it cannot update the Play Store-signed ADM installation." \
+            --verify-tag
+
+          echo "Private release created:"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets

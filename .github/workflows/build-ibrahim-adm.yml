@@ -1,0 +1,80 @@
+name: Build Ibrahim ADM (resource rename only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      download_url:
+        description: "Direct HTTPS URL to the official ADM APK/APKS/XAPK file"
+        required: true
+        type: string
+      expected_sha256:
+        description: "Optional SHA-256 checksum of the downloaded file"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool unzip
+          sdkmanager "build-tools;35.0.0" "platform-tools"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Download source package
+        env:
+          DOWNLOAD_URL: ${{ inputs.download_url }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-all-errors "$DOWNLOAD_URL" -o /tmp/adm-source
+          if [[ -n "$EXPECTED_SHA256" ]]; then
+            echo "$EXPECTED_SHA256  /tmp/adm-source" | sha256sum --check -
+          fi
+          mkdir -p /tmp/adm-input
+          if file /tmp/adm-source | grep -qi 'Android package'; then
+            cp /tmp/adm-source /tmp/adm-input/source.apk
+          else
+            unzip -q /tmp/adm-source -d /tmp/adm-input/archive
+            BASE="$(find /tmp/adm-input/archive -type f -iname '*.apk' | grep -E '/(base|ADM-[^/]*|com\.dv\.adm)[^/]*/?[^/]*\.apk$|/base\.apk$' | head -n 1 || true)"
+            if [[ -z "$BASE" ]]; then
+              BASE="$(find /tmp/adm-input/archive -type f -iname '*.apk' | head -n 1)"
+            fi
+            test -n "$BASE"
+            cp "$BASE" /tmp/adm-input/source.apk
+          fi
+          file /tmp/adm-input/source.apk
+
+      - name: Build renamed APK
+        run: |
+          set -euo pipefail
+          chmod +x adm/tools/rename-apk.sh
+          KEYSTORE="$RUNNER_TEMP/adm-test-key.jks" \
+          OUTPUT_APK="$RUNNER_TEMP/Ibrahim-ADM.apk" \
+          WORK_DIR="$RUNNER_TEMP/adm-work" \
+          adm/tools/rename-apk.sh /tmp/adm-input/source.apk "Ibrahim ADM"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ibrahim-ADM-resource-rename
+          path: ${{ runner.temp }}/Ibrahim-ADM.apk
+          if-no-files-found: error
+          retention-days: 7

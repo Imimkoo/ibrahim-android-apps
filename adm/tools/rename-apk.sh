@@ -97,13 +97,24 @@ for component in list(application):
         if "android.intent.action.MAIN" in actions and "android.intent.category.LAUNCHER" in categories:
             launchers.append((component, intent_filter))
 
-if len(launchers) != 1:
-    raise SystemExit(f"Expected exactly one original launcher component; found {len(launchers)}.")
+if not launchers:
+    raise SystemExit("No original launcher component was found.")
 
-original_component, launcher_filter = launchers[0]
+# Some ADM builds expose both an Activity and an activity-alias as launchers.
+# Prefer a concrete Activity, then remove launcher filters from all old
+# components so the new welcome activity becomes the sole launcher entry.
+concrete = [item for item in launchers if item[0].tag.rsplit("}", 1)[-1] == "activity"]
+chosen = concrete[0] if concrete else launchers[0]
+original_component, _ = chosen
 original_launcher = full_class_name(original_component.get(ANDROID + "name"))
 launcher_out.write_text(original_launcher, encoding="utf-8")
-original_component.remove(launcher_filter)
+
+for component, intent_filter in launchers:
+    component.remove(intent_filter)
+print("Found launcher components:")
+for component, _ in launchers:
+    print(" -", component.tag.rsplit("}", 1)[-1], component.get(ANDROID + "name"))
+print("Using original launcher:", original_launcher)
 
 application.set(ANDROID + "label", label)
 manifest.set(ANDROID + "localeConfig", "@xml/ibrahim_locales")

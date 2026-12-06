@@ -134,7 +134,7 @@ for meta in list(application.findall("meta-data")):
 # Add a native About screen reachable from the app icon's long-press shortcut.
 about = ET.Element("activity", {
     ANDROID + "name": ".IbrahimAboutActivity",
-    ANDROID + "exported": "true",
+    ANDROID + "exported": "false",
     ANDROID + "label": "حول",
 })
 application.append(about)
@@ -174,39 +174,74 @@ package com.dv.adm;
 import android.app.Activity;
 import android.os.Bundle;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public final class IbrahimAboutActivity extends Activity {
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+
+        final int pageColor = Color.rgb(246, 248, 251);
+        getWindow().setStatusBarColor(pageColor);
+        getWindow().setNavigationBarColor(pageColor);
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        );
+
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER);
-        page.setPadding(32, 32, 32, 32);
-        page.setBackgroundColor(Color.WHITE);
+        page.setPadding(dp(24), dp(24), dp(24), dp(24));
+        page.setBackgroundColor(pageColor);
+        page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(dp(28), dp(36), dp(28), dp(36));
+        GradientDrawable cardBackground = new GradientDrawable();
+        cardBackground.setColor(Color.WHITE);
+        cardBackground.setCornerRadius(dp(22));
+        cardBackground.setStroke(dp(1), Color.rgb(230, 235, 242));
+        card.setBackground(cardBackground);
+        card.setElevation(dp(4));
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
         TextView heading = new TextView(this);
         heading.setText("حول");
-        heading.setTextColor(Color.BLACK);
-        heading.setTextSize(28);
+        heading.setTextColor(Color.rgb(28, 39, 54));
+        heading.setTextSize(27);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setGravity(Gravity.CENTER);
-        page.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+        heading.setTextDirection(View.TEXT_DIRECTION_RTL);
+        card.addView(heading, new LinearLayout.LayoutParams(-1, -2));
 
         TextView message = new TextView(this);
         message.setText("كل الحب صنع من ابراهيم");
-        message.setTextColor(Color.DKGRAY);
+        message.setTextColor(Color.rgb(70, 82, 98));
         message.setTextSize(20);
         message.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.topMargin = 24;
-        page.addView(message, params);
+        message.setTextDirection(View.TEXT_DIRECTION_RTL);
+        LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(-1, -2);
+        messageParams.topMargin = dp(22);
+        card.addView(message, messageParams);
+
+        page.addView(card, new LinearLayout.LayoutParams(-1, -2));
         setContentView(page);
+        setTitle("حول");
     }
 }
 JAVA
+
 
 cat > "$WORK/welcome-src/com/dv/adm/IbrahimAdmApplication.java" <<'JAVA'
 package com.dv.adm;
@@ -324,14 +359,10 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ShortcutInfo;
-import android.content.pm.ShortcutManager;
-import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.LocaleList;
 import java.lang.reflect.Method;
-import java.util.Collections;
 
 public final class IbrahimWelcomeActivity extends Activity {
     private static final String PREFS = "ibrahim_adm_customization";
@@ -343,8 +374,6 @@ public final class IbrahimWelcomeActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        registerAboutShortcut();
-
         if (!prefs.getBoolean(ARABIC_SET, false)) {
             prefs.edit().putBoolean(ARABIC_SET, true).apply();
             setArabicAppLocale();
@@ -359,12 +388,6 @@ public final class IbrahimWelcomeActivity extends Activity {
             .setTitle("مرحبًا إبراهيم")
             .setMessage("كل الحب ❤️")
             .setCancelable(false)
-            .setNeutralButton("حول", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    startActivity(new Intent(IbrahimWelcomeActivity.this, IbrahimAboutActivity.class));
-                }
-            })
             .setPositiveButton("ابدأ العمل", new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
@@ -372,25 +395,6 @@ public final class IbrahimWelcomeActivity extends Activity {
                 }
             })
             .show();
-    }
-
-    private void registerAboutShortcut() {
-        if (Build.VERSION.SDK_INT < 25) return;
-        try {
-            ShortcutManager manager = getSystemService(ShortcutManager.class);
-            if (manager == null) return;
-            Intent intent = new Intent(this, IbrahimAboutActivity.class);
-            intent.setAction(Intent.ACTION_VIEW);
-            ShortcutInfo shortcut = new ShortcutInfo.Builder(this, "ibrahim_about")
-                .setShortLabel("حول")
-                .setLongLabel("حول Ibrahim ADM")
-                .setIcon(Icon.createWithResource(this, android.R.drawable.ic_menu_info_details))
-                .setIntent(intent)
-                .build();
-            manager.setDynamicShortcuts(Collections.singletonList(shortcut));
-        } catch (Exception ignored) {
-            // The About button on the welcome screen remains available.
-        }
     }
 
     private void setArabicAppLocale() {
@@ -557,6 +561,13 @@ if len(about) != 1:
     raise SystemExit("Final APK About activity is missing.")
 if application.get(android + "name") != ".IbrahimAdmApplication":
     raise SystemExit("Final APK custom Application hook is missing.")
+custom_dex = Path(sys.argv[2]) / "dex" / "classes5.dex"
+if not custom_dex.is_file():
+    raise SystemExit("Final APK custom DEX file is missing.")
+dex_bytes = custom_dex.read_bytes()
+for required in (b"IbrahimAdmApplication", b"IbrahimAboutActivity", "كل الحب صنع من ابراهيم".encode("utf-8"), "حول".encode("utf-8")):
+    if required not in dex_bytes:
+        raise SystemExit("Final APK is missing required About menu/page code: " + required.decode("utf-8", "replace"))
 for meta in list(application.findall("meta-data")):
     if meta.get(android + "name") == "com.google.android.gms.ads.APPLICATION_ID":
         raise SystemExit("AdMob application ID metadata was not removed.")

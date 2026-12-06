@@ -12,12 +12,12 @@ This project tracks a personal, resource-only customization of Advanced Download
 - Published original ADM signing-certificate SHA-1: `411186efe6ac291d8cdbdeada151ead25ba14f2e`
 - Source/version reference: https://apkpure.net/advanced-download-manager-app/com.dv.adm/download
 
-The workflow checks the archive hash, checks that each source split is signed by the expected ADM certificate, merges the ARM64 XAPK into one APK with APKEditor, and verifies package name/version before and after the resource-only rebuild.
+The workflow checks the archive hash and verifies that each source split is signed by the expected ADM certificate. APKEditor merges the ARM64 XAPK into a single APK, then decodes and rebuilds the app after the resource-only label change.
 
 ## What is changed
 
 - The displayed application label is changed to **Ibrahim ADM**.
-- The current script changes only the `app_name` string resource and re-signs the rebuilt APK.
+- The current script uses APKEditor V1.4.9 to decode the Android resources, changes only the `app_name` string resource, rebuilds the APK, then aligns, signs, and verifies the output.
 - This does **not** remove advertisements, unlock Pro, bypass billing, or alter license/integrity checks.
 - The package identifier remains `com.dv.adm`.
 

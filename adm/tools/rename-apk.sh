@@ -117,7 +117,6 @@ for component, _ in launchers:
 print("Using original launcher:", original_launcher)
 
 application.set(ANDROID + "label", label)
-manifest.set(ANDROID + "localeConfig", "@xml/ibrahim_locales")
 
 # Keep the original launcher activity intact; route the launcher icon through
 # a small first-run activity that opens the original screen after confirmation.
@@ -135,38 +134,9 @@ ET.SubElement(intent_filter, "category", {
 })
 application.append(welcome)
 
-# Find APKEditor's decoded resource package root (normally package_1/res).
-resource_roots = []
-for candidate in root.rglob("*"):
-    if not candidate.is_dir():
-        continue
-    try:
-        has_values = any(
-            child.is_dir() and child.name.startswith("values")
-            for child in candidate.iterdir()
-        )
-    except OSError:
-        has_values = False
-    if has_values and candidate not in resource_roots:
-        resource_roots.append(candidate)
-
-if not resource_roots:
-    raise SystemExit("Could not locate decoded Android resources directory.")
-
-# Prefer the concrete res directory if APKEditor nests it under a resources
-# container; reject ambiguous layouts instead of writing into the wrong tree.
-res_candidates = [p for p in resource_roots if p.name == "res"]
-res = res_candidates[0] if len(res_candidates) == 1 else resource_roots[0]
-xml_dir = res / "xml"
-xml_dir.mkdir(parents=True, exist_ok=True)
-locale_xml = xml_dir / "ibrahim_locales.xml"
-locale_root = ET.Element("locale-config")
-ET.SubElement(locale_root, "locale", {ANDROID + "name": "ar"})
-ET.ElementTree(locale_root).write(locale_xml, encoding="utf-8", xml_declaration=True)
-
 tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
 print("Original launcher:", original_launcher)
-print("Added one-time welcome launcher and Arabic locale configuration.")
+print("Added one-time welcome launcher.")
 print("Resource root:", res)
 PY
 
@@ -287,10 +257,23 @@ javac -encoding UTF-8 -source 8 -target 8 \
   exit 1
 }
 
-# APKEditor was asked to copy the original dex files unchanged. Add the new
-# standalone dex file after the highest existing classesN.dex entry.
+# APKEditor -dex preserves raw DEX files inside the decoded package tree.
+# Insert the welcome class beside ADM's original DEX files, after their highest index.
+mapfile -t ORIGINAL_DEX_FILES < <(find "$WORK/decoded" -type f -name 'classes*.dex' | sort)
+if [[ ${#ORIGINAL_DEX_FILES[@]} -eq 0 ]]; then
+  echo "Could not locate the original ADM DEX files after APKEditor decode."
+  find "$WORK/decoded" -maxdepth 6 -type f | head -n 160
+  exit 1
+fi
+
+DEX_DIR="$(dirname "${ORIGINAL_DEX_FILES[0]}")"
 MAX_DEX=1
-while IFS= read -r dex_file; do
+for dex_file in "${ORIGINAL_DEX_FILES[@]}"; do
+  if [[ "$(dirname "$dex_file")" != "$DEX_DIR" ]]; then
+    echo "Original ADM DEX files are in multiple locations; refusing an ambiguous insert."
+    printf '%s\n' "${ORIGINAL_DEX_FILES[@]}"
+    exit 1
+  fi
   base="$(basename "$dex_file")"
   if [[ "$base" == "classes.dex" ]]; then
     number=1
@@ -300,11 +283,13 @@ while IFS= read -r dex_file; do
   if [[ "$number" =~ ^[0-9]+$ ]] && (( number > MAX_DEX )); then
     MAX_DEX="$number"
   fi
-done < <(find "$WORK/decoded" -maxdepth 1 -type f -name 'classes*.dex' | sort)
+done
 
 NEXT_DEX=$((MAX_DEX + 1))
-cp "$WORK/welcome-dex/classes.dex" "$WORK/decoded/classes${NEXT_DEX}.dex"
-echo "Added welcome activity as classes${NEXT_DEX}.dex"
+cp "$WORK/welcome-dex/classes.dex" "$DEX_DIR/classes${NEXT_DEX}.dex"
+echo "Original ADM DEX files:"
+printf ' - %s\n' "${ORIGINAL_DEX_FILES[@]}"
+echo "Added welcome activity as $DEX_DIR/classes${NEXT_DEX}.dex"
 
 echo "Rebuilding standalone APK..."
 java -Xmx4g -jar "$APKEDITOR_JAR" b -i "$WORK/decoded" -o "$WORK/rebuilt-unsigned.apk"
@@ -355,28 +340,16 @@ activities = [
 ]
 if len(activities) != 1:
     raise SystemExit("Final APK welcome activity is missing.")
-if root.get(android + "localeConfig") != "@xml/ibrahim_locales":
-    raise SystemExit("Final APK Arabic locale configuration is missing.")
-
 decoded_root = Path(sys.argv[2])
-res_dirs = []
-for candidate in decoded_root.rglob("*"):
-    if not candidate.is_dir():
-        continue
-    try:
-        has_values = any(
-            child.is_dir() and child.name.startswith("values")
-            for child in candidate.iterdir()
-        )
-    except OSError:
-        has_values = False
-    if has_values:
-        res_dirs.append(candidate)
-if not any((p / "xml" / "ibrahim_locales.xml").exists() for p in res_dirs):
-    raise SystemExit("Final APK locale configuration resource is missing.")
+arabic_values = [
+    p for p in decoded_root.rglob("*")
+    if p.is_dir() and p.name.startswith("values-ar")
+]
+if not arabic_values:
+    raise SystemExit("Final APK Arabic translation resources are missing.")
 
 print("Final APK verified: package com.dv.adm, version 140044, label " + os.environ["APP_LABEL"])
-print("Welcome activity and Arabic locale configuration are present.")
+print("Welcome activity and Arabic translation resources are present.")
 PY
 
 echo "Created: $OUT"

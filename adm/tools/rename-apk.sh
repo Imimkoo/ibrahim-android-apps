@@ -117,16 +117,16 @@ PY
       com.dv.get.Web \
       com.dv.get.Main \
       com.dv.get.Pref \
-      com.appodeal.ads.Appodeal \
-      com.appodeal.ads.i \
-      defpackage.ap5; do
       com.dv.get.all.support.drawer.a \
       com.dv.get.all.support.drawer.b \
       com.dv.get.all.MyActivity \
       defpackage.ig0 \
       defpackage.ag3 \
       defpackage.o23 \
-      com.dv.get.AProp; do
+      com.dv.get.AProp \
+      com.appodeal.ads.Appodeal \
+      com.appodeal.ads.i \
+      defpackage.ap5; do
     TARGET_SAFE="${TARGET_CLASS//./_}"
     TARGET_DIR="$WORK/jadx-target-$TARGET_SAFE"
     TARGET_LOG="$WORK/jadx-target-$TARGET_SAFE.log"

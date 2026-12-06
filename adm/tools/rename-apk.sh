@@ -37,7 +37,7 @@ java -Xmx4g -jar "$APKEDITOR_JAR" d -t xml -dex -i "$INPUT" -o "$WORK/decoded"
 
 # Inspect ADM-owned source call sites before changing ad visibility.
 # Read-only decompilation; it does not modify the APK.
-if [[ -n "\${JADX_BIN:-}" && -x "\${JADX_BIN}" ]]; then
+if [[ -n "${JADX_BIN:-}" && -x "${JADX_BIN}" ]]; then
   echo "Decompiling ADM code for ad placement analysis..."
   if "$JADX_BIN" --no-res --show-bad-code -d "$WORK/jadx" "$INPUT" >/dev/null 2>&1; then
     python3 - "$WORK/jadx/sources/com/dv/get" <<'PY'
@@ -48,7 +48,7 @@ from pathlib import Path
 root = Path(sys.argv[1])
 pattern = re.compile(
     r"Appodeal|AppLovin|MobileAds|InterstitialAd|RewardedAd|"
-    r"AdView|BannerView|NativeAd|Mrec|loadAd|showAd|cache\\(",
+    r"AdView|BannerView|NativeAd|Mrec|loadAd|showAd|cache\(",
     re.IGNORECASE,
 )
 if not root.exists():

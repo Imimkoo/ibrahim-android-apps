@@ -38,7 +38,7 @@ jobs:
           sdkmanager "build-tools;35.0.0" "platform-tools"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Download source package
+      - name: Download and identify APK
         env:
           DOWNLOAD_URL: ${{ inputs.download_url }}
           EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
@@ -48,17 +48,16 @@ jobs:
           if [[ -n "$EXPECTED_SHA256" ]]; then
             echo "$EXPECTED_SHA256  /tmp/adm-source" | sha256sum --check -
           fi
-          mkdir -p /tmp/adm-input
-          if file /tmp/adm-source | grep -qi 'Android package'; then
+          mkdir -p /tmp/adm-input/archive
+          unzip -q /tmp/adm-source -d /tmp/adm-input/archive
+          NESTED_APK="$(find /tmp/adm-input/archive -type f -iname '*.apk' | grep -E '/(base|ADM-[^/]*|com\.dv\.adm)[^/]*\.apk$' | head -n 1 || true)"
+          if [[ -n "$NESTED_APK" ]]; then
+            cp "$NESTED_APK" /tmp/adm-input/source.apk
+          elif unzip -Z1 /tmp/adm-source | grep -qx 'AndroidManifest.xml' && unzip -Z1 /tmp/adm-source | grep -qx 'classes.dex'; then
             cp /tmp/adm-source /tmp/adm-input/source.apk
           else
-            unzip -q /tmp/adm-source -d /tmp/adm-input/archive
-            BASE="$(find /tmp/adm-input/archive -type f -iname '*.apk' | grep -E '/(base|ADM-[^/]*|com\.dv\.adm)[^/]*/?[^/]*\.apk$|/base\.apk$' | head -n 1 || true)"
-            if [[ -z "$BASE" ]]; then
-              BASE="$(find /tmp/adm-input/archive -type f -iname '*.apk' | head -n 1)"
-            fi
-            test -n "$BASE"
-            cp "$BASE" /tmp/adm-input/source.apk
+            echo "Could not identify a base APK in the downloaded package."
+            exit 1
           fi
           file /tmp/adm-input/source.apk
 

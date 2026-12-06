@@ -17,7 +17,7 @@ The workflow checks the archive hash and verifies that each source split is sign
 ## What is changed
 
 - The displayed application label is changed to **Ibrahim ADM**.
-- The current script uses APKEditor V1.4.9 to decode the Android resources, changes only the `app_name` string resource, rebuilds the APK, then aligns, signs, and verifies the output.
+- The current script uses APKEditor V1.4.9 to decode the Android manifest and resources, changes only the application's displayed `android:label` to `Ibrahim ADM`, rebuilds the APK, then aligns, signs, and verifies the output.
 - This does **not** remove advertisements, unlock Pro, bypass billing, or alter license/integrity checks.
 - The package identifier remains `com.dv.adm`.
 

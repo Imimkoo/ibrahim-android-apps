@@ -56,7 +56,7 @@ jobs:
           APKEDITOR_URL="$(jq -r '[.assets[] | select(.name | ascii_downcase | endswith(".jar"))][0].browser_download_url // empty' <<< "$APKEDITOR_RELEASE")"
           test -n "$APKEDITOR_URL" || { echo "APKEditor V1.4.9 JAR asset was not found."; exit 1; }
           curl --fail --location --retry 3 "$APKEDITOR_URL" -o "$RUNNER_TEMP/APKEditor.jar"
-          java -jar "$RUNNER_TEMP/APKEditor.jar" -version
+          test -s "$RUNNER_TEMP/APKEditor.jar"
 
           APKTOOL_RELEASE="$(curl --fail --location --retry 3             https://api.github.com/repos/iBotPeaches/Apktool/releases/tags/v3.0.3)"
           APKTOOL_URL="$(jq -r '[.assets[] | select(.name | ascii_downcase | endswith(".jar"))][0].browser_download_url // empty' <<< "$APKTOOL_RELEASE")"

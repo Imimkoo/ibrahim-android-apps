@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       download_url:
-        description: "Direct HTTPS URL to the official ADM APK/APKS/XAPK file"
+        description: "Direct HTTPS URL to the official ADM APK or single-APK XAPK archive"
         required: true
         type: string
       expected_sha256:
@@ -49,17 +49,29 @@ jobs:
             echo "$EXPECTED_SHA256  /tmp/adm-source" | sha256sum --check -
           fi
           mkdir -p /tmp/adm-input/archive
-          unzip -q /tmp/adm-source -d /tmp/adm-input/archive
-          NESTED_APK="$(find /tmp/adm-input/archive -type f -iname '*.apk' | grep -E '/(base|ADM-[^/]*|com\.dv\.adm)[^/]*\.apk$' | head -n 1 || true)"
-          if [[ -n "$NESTED_APK" ]]; then
-            cp "$NESTED_APK" /tmp/adm-input/source.apk
-          elif unzip -Z1 /tmp/adm-source | grep -qx 'AndroidManifest.xml' && unzip -Z1 /tmp/adm-source | grep -qx 'classes.dex'; then
-            cp /tmp/adm-source /tmp/adm-input/source.apk
+          if unzip -tq /tmp/adm-source >/dev/null 2>&1; then
+            unzip -q /tmp/adm-source -d /tmp/adm-input/archive
+            mapfile -t APKS < <(find /tmp/adm-input/archive -type f -iname '*.apk' | sort)
+            if [[ ${#APKS[@]} -ne 1 ]]; then
+              echo "This archive contains ${#APKS[@]} APK files. Split XAPK/APKS packages need all splits rebuilt and signed together; refusing to produce an incomplete app."
+              exit 1
+            fi
+            cp "${APKS[0]}" /tmp/adm-input/source.apk
           else
-            echo "Could not identify a base APK in the downloaded package."
+            echo "Downloaded file is not a valid APK/XAPK ZIP archive."
             exit 1
           fi
           file /tmp/adm-input/source.apk
+
+      - name: Verify source package identity
+        run: |
+          set -euo pipefail
+          apktool d -f /tmp/adm-input/source.apk -o /tmp/adm-identity >/dev/null
+          grep -q 'package="com.dv.adm"' /tmp/adm-identity/AndroidManifest.xml || {
+            echo "Downloaded APK is not the expected com.dv.adm package."
+            exit 1
+          }
+          rm -rf /tmp/adm-identity
 
       - name: Build renamed APK
         run: |

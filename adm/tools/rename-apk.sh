@@ -4,8 +4,8 @@ set -euo pipefail
 # Personal UI customization:
 # - application label: Ibrahim ADM
 # - Arabic app locale (Android 13+)
-# - one-time Arabic welcome screen
-# Does not patch advertising, billing, Pro entitlements, DRM, or integrity checks.
+# - Arabic welcome screen and an About page shortcut
+# - removes the app-level AdMob application ID metadata; dormant SDK libraries remain bundled.
 
 if [[ $# -lt 2 ]]; then
   echo "Usage: $0 input.apk 'Ibrahim ADM'"
@@ -118,6 +118,30 @@ print("Using original launcher:", original_launcher)
 
 application.set(ANDROID + "label", label)
 
+# Remove ad application metadata so the app does not initialize an AdMob app
+# from the bundled manifest. No active app-owned ad placements were present
+# in the inspected ADM code; SDK libraries may remain as dormant dependencies.
+for meta in list(application.findall("meta-data")):
+    key = meta.get(ANDROID + "name", "")
+    if key in ("com.google.android.gms.ads.APPLICATION_ID",
+               "com.google.android.gms.ads.flag.DELAY_APP_MEASUREMENT_INIT",
+               "com.google.android.gms.ads.flag.OPTIMIZE_INITIALIZATION",
+               "com.google.android.gms.ads.flag.OPTIMIZE_AD_LOADING"):
+        application.remove(meta)
+        print("Removed advertising manifest metadata:", key)
+
+# Add a native About screen reachable from the app icon's long-press shortcut.
+about = ET.Element("activity", {
+    ANDROID + "name": ".IbrahimAboutActivity",
+    ANDROID + "exported": "true",
+    ANDROID + "label": "حول",
+})
+application.append(about)
+ET.SubElement(application, "meta-data", {
+    ANDROID + "name": "android.app.shortcuts",
+    ANDROID + "resource": "@xml/ibrahim_shortcuts",
+})
+
 # Keep the original launcher activity intact; route the launcher icon through
 # a small first-run activity that opens the original screen after confirmation.
 welcome = ET.Element("activity", {
@@ -135,14 +159,72 @@ ET.SubElement(intent_filter, "category", {
 application.append(welcome)
 
 tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+
+xml_dir = root / "res" / "xml"
+xml_dir.mkdir(parents=True, exist_ok=True)
+(xml_dir / "ibrahim_shortcuts.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="about"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_info_details"
+        android:shortcutShortLabel="حول"
+        android:shortcutLongLabel="حول Ibrahim ADM">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.dv.adm"
+            android:targetClass="com.dv.adm.IbrahimAboutActivity" />
+    </shortcut>
+</shortcuts>
+""", encoding="utf-8")
 print("Original launcher:", original_launcher)
 print("Added one-time welcome launcher.")
 PY
 
 ORIGINAL_LAUNCHER="$(cat "$WORK/original-launcher.txt")"
 
-echo "Compiling the one-time Arabic welcome activity..."
+echo "Compiling Arabic welcome and About activities..."
 mkdir -p "$WORK/welcome-src/com/dv/adm" "$WORK/welcome-classes" "$WORK/welcome-dex"
+cat > "$WORK/welcome-src/com/dv/adm/IbrahimAboutActivity.java" <<'JAVA'
+package com.dv.adm;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+public final class IbrahimAboutActivity extends Activity {
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER);
+        page.setPadding(32, 32, 32, 32);
+        page.setBackgroundColor(Color.WHITE);
+
+        TextView heading = new TextView(this);
+        heading.setText("حول");
+        heading.setTextColor(Color.BLACK);
+        heading.setTextSize(28);
+        heading.setGravity(Gravity.CENTER);
+        page.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView message = new TextView(this);
+        message.setText("كل الحب صنع من ابراهيم");
+        message.setTextColor(Color.DKGRAY);
+        message.setTextSize(20);
+        message.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = 24;
+        page.addView(message, params);
+        setContentView(page);
+    }
+}
+JAVA
+
 cat > "$WORK/welcome-src/com/dv/adm/IbrahimWelcomeActivity.java" <<'JAVA'
 package com.dv.adm;
 
@@ -245,7 +327,8 @@ PY
 javac -encoding UTF-8 -source 8 -target 8 \
   -bootclasspath "$ANDROID_JAR" \
   -d "$WORK/welcome-classes" \
-  "$WORK/welcome-src/com/dv/adm/IbrahimWelcomeActivity.java"
+  "$WORK/welcome-src/com/dv/adm/IbrahimWelcomeActivity.java" \
+  "$WORK/welcome-src/com/dv/adm/IbrahimAboutActivity.java"
 
 "$BUILD_TOOLS/d8" --min-api 29 --lib "$ANDROID_JAR" \
   --output "$WORK/welcome-dex" \
@@ -339,6 +422,23 @@ activities = [
 ]
 if len(activities) != 1:
     raise SystemExit("Final APK welcome activity is missing.")
+about = [
+    x for x in list(application)
+    if x.tag.rsplit("}", 1)[-1] == "activity"
+    and x.get(android + "name") == ".IbrahimAboutActivity"
+]
+if len(about) != 1:
+    raise SystemExit("Final APK About activity is missing.")
+shortcut_meta = [
+    x for x in list(application)
+    if x.tag.rsplit("}", 1)[-1] == "meta-data"
+    and x.get(android + "name") == "android.app.shortcuts"
+]
+if len(shortcut_meta) != 1:
+    raise SystemExit("Final APK About shortcut metadata is missing.")
+for meta in list(application.findall("meta-data")):
+    if meta.get(android + "name") == "com.google.android.gms.ads.APPLICATION_ID":
+        raise SystemExit("AdMob application ID metadata was not removed.")
 decoded_root = Path(sys.argv[2])
 arabic_values = [
     p for p in decoded_root.rglob("*")
@@ -352,5 +452,7 @@ print("Welcome activity and Arabic translation resources are present.")
 PY
 
 echo "Created: $OUT"
-echo "Paid Pro features, advertising, billing, DRM, and license checks were not modified."
+echo "Removed AdMob application-ID manifest metadata and added the About page shortcut."
+echo "Some unused advertising SDK libraries may remain bundled; no active app-owned ad placements were found in the inspected code."
+echo "Paid Pro features, billing, DRM, and license checks were not modified."
 echo "A re-signed APK cannot update the developer-signed ADM installation."

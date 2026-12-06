@@ -117,6 +117,9 @@ PY
       com.dv.get.Web \
       com.dv.get.Main \
       com.dv.get.Pref \
+      com.appodeal.ads.Appodeal \
+      com.appodeal.ads.i \
+      defpackage.ap5; do
       com.dv.get.all.support.drawer.a \
       com.dv.get.all.support.drawer.b \
       com.dv.get.all.MyActivity \
@@ -308,6 +311,66 @@ if hits:
 else:
     print("No recognizable advertising SDK or placement strings found in decoded files.")
 print("=== End advertising inventory; no advertising code was changed ===")
+PY
+
+# Read-only inspection of the actual advertising IDs and initialization hints.
+python3 - "$WORK/decoded" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+root = Path(sys.argv[1])
+android = "{http://schemas.android.com/apk/res/android}"
+print("=== APP AD CONFIGURATION (READ ONLY) ===")
+manifest = root / "AndroidManifest.xml"
+try:
+    app = ET.parse(manifest).getroot().find("application")
+    if app is not None:
+        for meta in app.findall("meta-data"):
+            name = meta.get(android + "name", "")
+            value = meta.get(android + "value", "")
+            resource = meta.get(android + "resource", "")
+            if re.search(r"ad|appodeal|applovin|mobileads|advertis", name, re.I):
+                print("MANIFEST-META:", name, "VALUE:", value, "RESOURCE:", resource)
+except Exception as exc:
+    print("Manifest metadata scan failed:", exc)
+
+text_pattern = re.compile(
+    r"appodeal|app.?key|ad.?unit|ca-app-pub|admob|applovin|"
+    r"adsdk|advertis|interstitial|rewarded|native.?ad|banner.?ad",
+    re.I,
+)
+for path in sorted((root / "resources").rglob("*.xml")) if (root / "resources").exists() else []:
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        continue
+    for n, line in enumerate(text.splitlines(), 1):
+        if text_pattern.search(line):
+            print(f"RESOURCE {path.relative_to(root)}:{n}:", line.strip()[:240])
+
+for dex in sorted((root / "dex").glob("classes*.dex")) if (root / "dex").exists() else []:
+    try:
+        raw = dex.read_bytes()
+    except OSError:
+        continue
+    strings = [x.decode("ascii", "ignore") for x in re.findall(rb"[ -~]{5,}", raw)]
+    printed = set()
+    for value in strings:
+        if text_pattern.search(value):
+            printed.add(value[:240])
+    for value in sorted(printed)[:80]:
+        print("DEX-CONFIG", dex.name + ":", value)
+    unit_ids = sorted(set(re.findall(
+        r"ca-app-pub-[0-9]{8,20}/[0-9]{5,25}", "\n".join(strings)
+    )))
+    for value in unit_ids:
+        print("ADMOB-AD-UNIT:", value)
+    keys = sorted(set(re.findall(r"(?i)\b[a-f0-9]{32}\b", "\n".join(strings))))
+    for value in keys[:30]:
+        print("DEX-32HEX-CANDIDATE:", value)
+print("=== END APP AD CONFIGURATION ===")
 PY
 
 python3 - "$WORK/decoded" "$WORK/original-launcher.txt" "$APP_LABEL" <<'PY'

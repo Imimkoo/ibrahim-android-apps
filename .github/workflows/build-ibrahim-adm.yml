@@ -122,7 +122,7 @@ jobs:
           test -s "$RUNNER_TEMP/ADM-14.0.44-merged.apk"
           echo "Merged APK created; the resource decode and identity checks run in the rebuild step."
 
-      - name: Build Ibrahim ADM APK (Arabic welcome, in-app About menu, ads disabled)
+      - name: Build Ibrahim ADM APK (startup crash hotfix, About shortcut, ads disabled)
         run: |
           set -euo pipefail
           chmod +x adm/tools/rename-apk.sh
@@ -151,7 +151,7 @@ jobs:
             "$RUNNER_TEMP/Ibrahim-ADM-14.0.44.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ibrahim ADM 14.0.44 (ARM64) - Build ${GITHUB_RUN_NUMBER}" \
-            --notes "Private personal build for Oppo Reno 8Z / Android 14. Source ADM 14.0.44 ARM64 plus the official Arabic language split. Adds an Arabic first-run welcome screen, selects Arabic app language, and inserts “حول” into ADM's main options menu; the page displays “كل الحب صنع من ابراهيم”. Removes AdMob initialization metadata. Dormant ad SDK classes may remain bundled; paid Pro features are unchanged. Re-signed with a temporary test key; it cannot update the Play Store-signed ADM installation."
+            --notes "Private personal build for Oppo Reno 8Z / Android 14. Preserves the original ADM Application class to avoid changing startup behavior, disables the Google Mobile Ads automatic startup provider while retaining its App ID metadata for compatibility, and adds an Android launcher long-press shortcut “حول” to the About page, displaying “كل الحب صنع من ابراهيم”. Also adds an Arabic first-run welcome screen and selects Arabic app language. Dormant ad SDK classes may remain bundled; paid Pro features are unchanged. Re-signed with a temporary test key; it cannot update the Play Store-signed ADM installation."
 
           echo "Private release created:"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets

@@ -492,9 +492,19 @@ dex_bytes = custom_dex.read_bytes()
 for required in (b"IbrahimAboutActivity", "كل الحب صنع من ابراهيم".encode("utf-8"), "حول".encode("utf-8"), b"registerAboutShortcut"):
     if required not in dex_bytes:
         raise SystemExit("Final APK is missing required About page/shortcut code: " + required.decode("utf-8", "replace"))
-for meta in list(application.findall("meta-data")):
-    if meta.get(android + "name") == "com.google.android.gms.ads.APPLICATION_ID":
-        raise SystemExit("AdMob application ID metadata was not removed.")
+app_id_meta = [
+    meta for meta in list(application.findall("meta-data"))
+    if meta.get(android + "name") == "com.google.android.gms.ads.APPLICATION_ID"
+]
+if len(app_id_meta) != 1:
+    raise SystemExit("Original AdMob application ID metadata was not preserved.")
+providers = [
+    component for component in list(application)
+    if component.tag.rsplit("}", 1)[-1] == "provider"
+    and component.get(android + "name", "").endswith(".MobileAdsInitProvider")
+]
+if providers:
+    raise SystemExit("AdMob automatic initialization provider remains enabled.")
 decoded_root = Path(sys.argv[2])
 arabic_values = [
     p for p in decoded_root.rglob("*")
@@ -504,7 +514,7 @@ if not arabic_values:
     raise SystemExit("Final APK Arabic translation resources are missing.")
 
 print("Final APK verified: package com.dv.adm, version 140044, label " + os.environ["APP_LABEL"])
-print("Welcome activity, in-app About menu hook, and Arabic translation resources are present.")
+print("Welcome activity, About shortcut/page, original ADM Application class, and Arabic translation resources are present.")
 PY
 
 echo "Created: $OUT"

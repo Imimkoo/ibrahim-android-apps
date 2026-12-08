@@ -91,7 +91,7 @@ class PlayerActivity : AppCompatActivity() {
                 contentResolver.openInputStream(uri)?.use { input ->
                     local.outputStream().use { output -> input.copyTo(output) }
                 }
-                val ok = player.setSubtitleFile(local.absolutePath)
+                val ok = player.addSlave(Media.Slave.Type.Subtitle, local.absolutePath, true)
                 Toast.makeText(this, if (ok) "تم تحميل ملف الترجمة" else "تعذر تحميل ملف الترجمة", Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
                 Toast.makeText(this, "تعذر فتح ملف الترجمة", Toast.LENGTH_SHORT).show()

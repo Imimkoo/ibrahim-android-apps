@@ -26,6 +26,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -91,7 +92,7 @@ class PlayerActivity : AppCompatActivity() {
                 contentResolver.openInputStream(uri)?.use { input ->
                     local.outputStream().use { output -> input.copyTo(output) }
                 }
-                val ok = player.addSlave(Media.Slave.Type.Subtitle, local.absolutePath, true)
+                val ok = player.addSlave(IMedia.Slave.Type.Subtitle, local.absolutePath, true)
                 Toast.makeText(this, if (ok) "تم تحميل ملف الترجمة" else "تعذر تحميل ملف الترجمة", Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
                 Toast.makeText(this, "تعذر فتح ملف الترجمة", Toast.LENGTH_SHORT).show()

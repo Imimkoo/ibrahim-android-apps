@@ -1,0 +1,380 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <is.xyz.mpv.MPVView
+        android:id="@+id/player"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <RelativeLayout
+        android:id="@+id/outside"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <LinearLayout
+            android:id="@+id/controls"
+            style="?buttonBarStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:layout_centerHorizontal="true"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="64dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="18dp"
+            android:background="@drawable/ibrahim_player_panel"
+            android:clipToOutline="true"
+            android:elevation="12dp"
+            android:orientation="vertical"
+            android:paddingStart="14dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="8dp">
+
+            <LinearLayout
+                android:id="@+id/controls_title_group"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="3dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="3dp"
+                android:paddingBottom="7dp"
+                android:visibility="visible"
+                tools:visibility="visible">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.12"
+                    android:text="IBRAHIM PLAYER"
+                    android:textColor="#8EBEFF"
+                    android:textSize="9sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/titleTextView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="start|center_vertical"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="#F4F7FD"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:text="اسم المقطع الصوتي" />
+
+                <TextView
+                    android:id="@+id/minorTitleTextView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="start|center_vertical"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="#9EADC2"
+                    android:textSize="11sp"
+                    android:visibility="gone"
+                    tools:text="الفنان / الألبوم" />
+
+                <TextView
+                    android:id="@+id/fullTitleTextView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="middle"
+                    android:gravity="start|center_vertical"
+                    android:maxLines="1"
+                    android:textColor="#F4F7FD"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    tools:text="اسم ملف الفيديو.mp4" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/controls_seekbar_group"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layoutDirection="ltr"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:weightSum="100">
+
+                <ImageButton
+                    android:id="@+id/prevBtn"
+                    style="?buttonBarButtonStyle"
+                    android:layout_width="42dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/ibrahim_player_icon_button"
+                    android:contentDescription="السابق في قائمة التشغيل"
+                    android:minWidth="42dp"
+                    android:minHeight="44dp"
+                    android:padding="9dp"
+                    app:srcCompat="@drawable/ic_skip_previous_black_24dp"
+                    app:tint="#DCE8F8" />
+
+                <TextView
+                    android:id="@+id/playbackPositionTxt"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:minWidth="44dp"
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp"
+                    android:textColor="#DCE8F8"
+                    android:textSize="10sp"
+                    android:fontFamily="monospace"
+                    tools:text="00:00" />
+
+                <SeekBar
+                    android:id="@+id/playbackSeekbar"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="center_vertical"
+                    android:layout_weight="100"
+                    android:minHeight="30dp"
+                    android:paddingStart="3dp"
+                    android:paddingEnd="3dp"
+                    android:progressBackgroundTint="#53647A"
+                    android:progressTint="#8EBEFF"
+                    android:thumbTint="#EAF3FF" />
+
+                <TextView
+                    android:id="@+id/playbackDurationTxt"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:minWidth="44dp"
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp"
+                    android:textColor="#DCE8F8"
+                    android:textSize="10sp"
+                    android:fontFamily="monospace"
+                    tools:text="13:37" />
+
+                <ImageButton
+                    android:id="@+id/nextBtn"
+                    style="?buttonBarButtonStyle"
+                    android:layout_width="42dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/ibrahim_player_icon_button"
+                    android:contentDescription="التالي في قائمة التشغيل"
+                    android:minWidth="42dp"
+                    android:minHeight="44dp"
+                    android:padding="9dp"
+                    app:srcCompat="@drawable/ic_skip_next_black_24dp"
+                    app:tint="#DCE8F8" />
+
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
+                android:background="#26384F" />
+
+            <LinearLayout
+                android:id="@+id/controls_button_group"
+                android:layout_width="match_parent"
+                android:layout_height="68dp"
+                android:layoutDirection="ltr"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingTop="5dp"
+                android:paddingBottom="2dp">
+
+                <ImageButton
+                    android:id="@+id/cycleAudioBtn"
+                    style="?buttonBarButtonStyle"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/ibrahim_player_icon_button"
+                    android:contentDescription="مسار الصوت"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:padding="11dp"
+                    app:srcCompat="@drawable/ic_audiotrack_black_24dp"
+                    app:tint="#E1EBF9" />
+
+                <ImageButton
+                    android:id="@+id/cycleSubsBtn"
+                    style="?buttonBarButtonStyle"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/ibrahim_player_icon_button"
+                    android:contentDescription="مسار الترجمة"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:padding="11dp"
+                    app:srcCompat="@drawable/ic_subtitles_black_24dp"
+                    app:tint="#E1EBF9" />
+
+                <ImageButton
+                    android:id="@+id/playBtn"
+                    style="?buttonBarButtonStyle"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/ibrahim_player_play_button"
+                    android:contentDescription="تشغيل أو إيقاف مؤقت"
+                    android:minWidth="60dp"
+                    android:minHeight="60dp"
+                    android:padding="15dp"
+                    app:srcCompat="@drawable/ic_play_arrow_black_24dp"
+                    app:tint="#0B1523" />
+
+                <Button
+                    android:id="@+id/cycleDecoderBtn"
+                    style="?buttonBarButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="3dp"
+                    android:background="@drawable/ibrahim_player_chip"
+                    android:minWidth="52dp"
+                    android:minHeight="44dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:textColor="#EAF3FF"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    tools:text="HW+" />
+
+                <Button
+                    android:id="@+id/cycleSpeedBtn"
+                    style="?buttonBarButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/ibrahim_player_chip"
+                    android:minWidth="55dp"
+                    android:minHeight="44dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:textColor="#EAF3FF"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    tools:text="1.00X" />
+
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/statsTextView"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentTop="true"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/ibrahim_player_chip"
+            android:fontFamily="monospace"
+            android:padding="8dp"
+            android:shadowColor="#000000"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:shadowRadius="1"
+            android:textColor="#8EBEFF"
+            android:textSize="10sp"
+            android:visibility="gone"
+            tools:text="60 FPS"
+            tools:visibility="visible" />
+
+        <TextView
+            android:id="@+id/gestureTextView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:shadowColor="#000000"
+            android:shadowDx="0"
+            android:shadowDy="0"
+            android:shadowRadius="4"
+            android:textAlignment="center"
+            android:textColor="#FFFFFF"
+            android:textSize="36sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="+10 seconds" />
+
+        <LinearLayout
+            android:id="@+id/top_controls"
+            style="?buttonBarStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:layout_alignParentEnd="true"
+            android:layout_marginTop="14dp"
+            android:layout_marginEnd="14dp"
+            android:alpha="0.96"
+            android:background="@drawable/ibrahim_player_top_bar"
+            android:elevation="8dp"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:padding="3dp">
+
+            <ImageButton
+                android:id="@+id/topLockBtn"
+                style="?buttonBarButtonStyle"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/ibrahim_player_icon_button"
+                android:contentDescription="قفل الشاشة"
+                android:minWidth="44dp"
+                android:minHeight="44dp"
+                android:padding="10dp"
+                app:srcCompat="@drawable/ic_lock_24dp"
+                app:tint="#E6F0FE" />
+
+            <ImageButton
+                android:id="@+id/topPiPBtn"
+                style="?buttonBarButtonStyle"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/ibrahim_player_icon_button"
+                android:contentDescription="صورة داخل صورة"
+                android:minWidth="44dp"
+                android:minHeight="44dp"
+                android:padding="10dp"
+                app:srcCompat="@drawable/ic_picture_in_picture_24dp"
+                app:tint="#E6F0FE" />
+
+            <ImageButton
+                android:id="@+id/topMenuBtn"
+                style="?buttonBarButtonStyle"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/ibrahim_player_icon_button"
+                android:contentDescription="إعدادات التشغيل"
+                android:minWidth="44dp"
+                android:minHeight="44dp"
+                android:padding="10dp"
+                app:srcCompat="@drawable/ic_settings_black_24dp"
+                app:tint="#E6F0FE" />
+
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/unlockBtn"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_alignParentTop="true"
+            android:layout_alignParentEnd="true"
+            android:layout_margin="22dp"
+            android:background="@drawable/ibrahim_player_top_bar"
+            android:elevation="8dp"
+            android:padding="13dp"
+            android:visibility="gone"
+            app:srcCompat="@drawable/ic_lock_open_24dp"
+            app:tint="#E6F0FE" />
+
+    </RelativeLayout>
+
+</RelativeLayout>

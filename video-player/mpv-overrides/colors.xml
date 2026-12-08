@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="primary" type="color">#8EBEFF</item>
+    <item name="primary_dark" type="color">#172B45</item>
+    <item name="accent" type="color">#8EBEFF</item>
+    <color name="tint_normal">#F4F7FD</color>
+    <color name="tint_disabled">#65748A</color>
+    <color name="alpha_disabled">#85000000</color>
+    <color name="alpha24pct">#3C000000</color>
+    <color name="alpha12pct">#1E000000</color>
+    <color name="tint_btn_bg_nofocus">#00000000</color>
+    <color name="tint_btn_bg_focused">#807A9DBF</color>
+    <color name="tint_seekbar_bg">#71829A</color>
+    <color name="nnf_light_separator_color">#26364B</color>
+    <color name="nnf_dark_separator_color">#26364B</color>
+</resources>

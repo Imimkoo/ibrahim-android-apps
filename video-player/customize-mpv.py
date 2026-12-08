@@ -49,7 +49,9 @@ for source, destination in [
     ("colors.xml", "app/src/main/res/values/colors.xml"),
     ("strings-ar.xml", "app/src/main/res/values-ar/strings.xml"),
 ]:
-    shutil.copy2(overrides / source, root / destination)
+    destination_path = root / destination
+    destination_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(overrides / source, destination_path)
 
 # Ensure the non-Arabic locale has Ibrahim branding too.
 strings_file = "app/src/main/res/values/strings.xml"

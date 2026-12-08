@@ -44,8 +44,14 @@ write(manifest_file, manifest)
 # Install the authored home screen, iconography and palette.
 for source, destination in [
     ("fragment_main_screen.xml", "app/src/main/res/layout/fragment_main_screen.xml"),
+    ("player.xml", "app/src/main/res/layout/player.xml"),
     ("ibrahim_logo.xml", "app/src/main/res/drawable/ibrahim_logo.xml"),
     ("ibrahim_launcher.xml", "app/src/main/res/drawable/ibrahim_launcher.xml"),
+    ("ibrahim_player_panel.xml", "app/src/main/res/drawable/ibrahim_player_panel.xml"),
+    ("ibrahim_player_top_bar.xml", "app/src/main/res/drawable/ibrahim_player_top_bar.xml"),
+    ("ibrahim_player_icon_button.xml", "app/src/main/res/drawable/ibrahim_player_icon_button.xml"),
+    ("ibrahim_player_play_button.xml", "app/src/main/res/drawable/ibrahim_player_play_button.xml"),
+    ("ibrahim_player_chip.xml", "app/src/main/res/drawable/ibrahim_player_chip.xml"),
     ("colors.xml", "app/src/main/res/values/colors.xml"),
     ("strings-ar.xml", "app/src/main/res/values-ar/strings.xml"),
 ]:
@@ -82,6 +88,17 @@ styles = styles.replace(
     1
 )
 write(styles_file, styles)
+
+# Make the current video title visible in the controls panel by default.
+pref_ui_file = "app/src/main/res/xml/pref_ui.xml"
+pref_ui = read(pref_ui_file)
+match = re.search(r'<SwitchPreferenceCompat\\b[^>]*android:key="display_media_title"[^>]*/>', pref_ui, re.S)
+if not match:
+    raise SystemExit("Could not find the upstream display_media_title preference")
+pref_tag = match.group(0)
+if 'android:defaultValue="false"' in pref_tag:
+    pref_ui = pref_ui[:match.start()] + pref_tag.replace('android:defaultValue="false"', 'android:defaultValue="true"') + pref_ui[match.end():]
+write(pref_ui_file, pref_ui)
 
 # Build-time assertions: fail loudly if upstream changes invalidate the patch.
 assert "com.ibrahim.player.mpv" in read(gradle_file)

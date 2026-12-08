@@ -92,7 +92,7 @@ write(styles_file, styles)
 # Make the current video title visible in the controls panel by default.
 pref_ui_file = "app/src/main/res/xml/pref_ui.xml"
 pref_ui = read(pref_ui_file)
-match = re.search(r'<SwitchPreferenceCompat\\b[^>]*android:key="display_media_title"[^>]*/>', pref_ui, re.S)
+match = re.search(r'<SwitchPreferenceCompat\b[^>]*android:key="display_media_title"[^>]*/>', pref_ui, re.S)
 if not match:
     raise SystemExit("Could not find the upstream display_media_title preference")
 pref_tag = match.group(0)

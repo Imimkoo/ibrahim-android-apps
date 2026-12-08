@@ -83,8 +83,10 @@ jobs:
               "mpv-arm64.apk": "arm64-v8a",
               "mpv-x86_64.apk": "x86_64",
           }
+          lib_root = source / "app" / "src" / "main" / "libs"
+          lib_root.mkdir(parents=True, exist_ok=True)
           for apk_name, abi in mapping.items():
-              target = source / "app" / "src" / "main" / "jniLibs" / abi
+              target = lib_root / abi
               target.mkdir(parents=True, exist_ok=True)
               count = 0
               with zipfile.ZipFile(apk_dir / apk_name) as archive:

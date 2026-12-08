@@ -35,6 +35,9 @@
     <string name="notice_show_all_files">عرض كل الملفات</string>
     <string name="notice_show_media_files">عرض ملفات الوسائط فقط</string>
     <string name="option_remember_choice">تذكر اختياري في المرة القادمة</string>
+    <string name="action_open_doc_tree">اختيار مجلد</string>
+    <string name="action_open_url">فتح رابط</string>
+    <string name="action_settings">الإعدادات</string>
     <string name="switch_orientation">تغيير اتجاه الشاشة</string>
     <string name="open_external_audio">فتح ملف صوت خارجي…</string>
     <string name="open_external_sub">فتح ملف ترجمة خارجي…</string>

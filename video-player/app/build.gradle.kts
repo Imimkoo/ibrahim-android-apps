@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.ibrahim.player"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ibrahim.player"

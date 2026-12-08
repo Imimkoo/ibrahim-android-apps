@@ -1,4 +1,4 @@
-name: Build Ibrahim Player APK (ARM64)
+name: Build Ibrahim Player — MPV / FFmpeg (ARM64)
 
 on:
   push:
@@ -12,66 +12,195 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+  build-test-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     steps:
-      - name: Check out source
+      - name: Check out Ibrahim customization
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle 8.11.1
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.11.1"
+      - name: Install test utilities
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3-pil unzip
 
-      - name: Locate Android SDK and install build packages
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build and emulator packages
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          test -d "$SDK_ROOT/cmdline-tools"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
           test -x "$SDKMANAGER"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "build-tools;35.0.0" "platforms;android-36"
-          test -x "$SDK_ROOT/build-tools/35.0.0/aapt"
-          test -x "$SDK_ROOT/build-tools/35.0.0/apksigner"
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;30.0.16248370" \
+            "emulator" \
+            "system-images;android-35;google_apis;x86_64"
 
-      - name: Build ARM64 debug APK
-        working-directory: video-player
+      - name: Fetch pinned upstream MPV Android source
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --stacktrace assembleDebug
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          apksigner verify --verbose "$APK"
-          aapt dump badging "$APK" | grep -E "package: name='com.ibrahim.player'"
-          mkdir -p "$RUNNER_TEMP/ibrahim-player"
-          cp "$APK" "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-1.0.0-ARM64.apk"
-          sha256sum "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-1.0.0-ARM64.apk" > "$RUNNER_TEMP/ibrahim-player/SHA256SUMS.txt"
+          git clone --depth 1 --branch 2026-09-17 \
+            https://github.com/mpv-android/mpv-android.git \
+            "$RUNNER_TEMP/mpv-android"
 
-      - name: Publish private GitHub Release
+      - name: Fetch matching native MPV / FFmpeg libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/upstream-apks"
+          curl --fail --location --retry 4 --retry-delay 2 \
+            "https://github.com/mpv-android/mpv-android/releases/download/2026-09-17/app-default-arm64-v8a-release.apk" \
+            -o "$RUNNER_TEMP/upstream-apks/mpv-arm64.apk"
+          curl --fail --location --retry 4 --retry-delay 2 \
+            "https://github.com/mpv-android/mpv-android/releases/download/2026-09-17/app-default-x86_64-release.apk" \
+            -o "$RUNNER_TEMP/upstream-apks/mpv-x86_64.apk"
+          python3 - "$RUNNER_TEMP/mpv-android" "$RUNNER_TEMP/upstream-apks" <<'PY'
+          from pathlib import Path
+          import sys
+          import zipfile
+
+          source = Path(sys.argv[1])
+          apk_dir = Path(sys.argv[2])
+          mapping = {
+              "mpv-arm64.apk": "arm64-v8a",
+              "mpv-x86_64.apk": "x86_64",
+          }
+          for apk_name, abi in mapping.items():
+              target = source / "app" / "src" / "main" / "jniLibs" / abi
+              target.mkdir(parents=True, exist_ok=True)
+              count = 0
+              with zipfile.ZipFile(apk_dir / apk_name) as archive:
+                  for name in archive.namelist():
+                      prefix = f"lib/{abi}/"
+                      if name.startswith(prefix) and name.endswith(".so"):
+                          destination = target / Path(name).name
+                          destination.write_bytes(archive.read(name))
+                          count += 1
+              if count < 5:
+                  raise SystemExit(f"Only {count} native libraries extracted for {abi}")
+              print(f"{abi}: extracted {count} native libraries")
+          PY
+          test -s "$RUNNER_TEMP/mpv-android/app/src/main/jniLibs/arm64-v8a/libmpv.so"
+          test -s "$RUNNER_TEMP/mpv-android/app/src/main/jniLibs/arm64-v8a/libplayer.so"
+
+      - name: Apply Ibrahim identity, Arabic home screen and theme
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 video-player/customize-mpv.py \
+            "$RUNNER_TEMP/mpv-android" \
+            "$GITHUB_WORKSPACE/video-player/mpv-overrides"
+          printf '%s\n' \
+            "# Build-time NDK metadata for the upstream Gradle project" \
+            "ndkVersion=30.0.16248370" \
+            "ndkRoot=$ANDROID_HOME/ndk/30.0.16248370" \
+            > "$RUNNER_TEMP/mpv-android/ndk.properties"
+
+      - name: Build Ibrahim Player debug APKs
+        working-directory: ${{ runner.temp }}/mpv-android
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleDefaultDebug
+          ARM64_APK="app/build/outputs/apk/default/debug/app-default-arm64-v8a-debug.apk"
+          X64_APK="app/build/outputs/apk/default/debug/app-default-x86_64-debug.apk"
+          test -s "$ARM64_APK"
+          test -s "$X64_APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$ARM64_APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$ARM64_APK" | grep -E "package: name='com.ibrahim.player.mpv'"
+          mkdir -p "$RUNNER_TEMP/ibrahim-player"
+          cp "$ARM64_APK" "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.0.0-ARM64.apk"
+          cp "$X64_APK" "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.0.0-x86_64-test.apk"
+          sha256sum "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.0.0-ARM64.apk" > "$RUNNER_TEMP/ibrahim-player/SHA256SUMS.txt"
+
+      - name: Run real-video playback tests on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -euo pipefail
+            APK="$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.0.0-x86_64-test.apk"
+            PACKAGE="com.ibrahim.player.mpv"
+            PLAYER="$PACKAGE/is.xyz.mpv.MPVActivity"
+            HOME="$PACKAGE/is.xyz.mpv.MainActivity"
+            adb install -r "$APK"
+            adb shell am start -W -n "$HOME"
+            sleep 2
+            adb shell pidof "$PACKAGE" >/dev/null
+            adb shell run-as "$PACKAGE" mkdir -p files
+            ffmpeg -hide_banner -loglevel error \
+              -f lavfi -i "color=c=0x18B56B:s=640x360:r=30:d=12" \
+              -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=12" \
+              -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart \
+              -c:a aac -b:a 96k -shortest "$RUNNER_TEMP/ibrahim-smoke.mp4"
+            adb push "$RUNNER_TEMP/ibrahim-smoke.mp4" /data/local/tmp/ibrahim-smoke.mp4
+            adb shell run-as "$PACKAGE" cp /data/local/tmp/ibrahim-smoke.mp4 files/ibrahim-smoke.mp4
+            adb shell am force-stop "$PACKAGE"
+            adb shell am start -W -n "$PLAYER" --es filepath "/data/user/0/$PACKAGE/files/ibrahim-smoke.mp4"
+            sleep 5
+            adb exec-out screencap -p > "$RUNNER_TEMP/ibrahim-normal.png"
+            python3 - "$RUNNER_TEMP/ibrahim-normal.png" <<'PY'
+            from PIL import Image
+            import sys
+            im = Image.open(sys.argv[1]).convert("RGB")
+            r, g, b = im.getpixel((im.width // 2, im.height // 2))
+            print(f"Normal MP4 center pixel: {(r, g, b)}")
+            if g < 70 or g < r + 20 or g < b + 20:
+                raise SystemExit("MPV smoke test failed: video frame was not rendered")
+            PY
+            SIZE="$(stat -c%s "$RUNNER_TEMP/ibrahim-smoke.mp4")"
+            head -c "$((SIZE * 82 / 100))" "$RUNNER_TEMP/ibrahim-smoke.mp4" > "$RUNNER_TEMP/ibrahim-damaged.mp4"
+            adb push "$RUNNER_TEMP/ibrahim-damaged.mp4" /data/local/tmp/ibrahim-damaged.mp4
+            adb shell run-as "$PACKAGE" cp /data/local/tmp/ibrahim-damaged.mp4 files/ibrahim-damaged.mp4
+            adb shell am force-stop "$PACKAGE"
+            adb shell am start -W -n "$PLAYER" --es filepath "/data/user/0/$PACKAGE/files/ibrahim-damaged.mp4"
+            sleep 5
+            adb exec-out screencap -p > "$RUNNER_TEMP/ibrahim-damaged.png"
+            python3 - "$RUNNER_TEMP/ibrahim-damaged.png" <<'PY'
+            from PIL import Image
+            import sys
+            im = Image.open(sys.argv[1]).convert("RGB")
+            r, g, b = im.getpixel((im.width // 2, im.height // 2))
+            print(f"Truncated MP4 center pixel: {(r, g, b)}")
+            if g < 70 or g < r + 20 or g < b + 20:
+                raise SystemExit("Damaged-file smoke test failed: no playable video frame rendered")
+            PY
+            adb logcat -d -s mpv > "$RUNNER_TEMP/ibrahim-mpv-test.log"
+            grep -q "attaching surface" "$RUNNER_TEMP/ibrahim-mpv-test.log"
+            echo "Passed: home screen launch, normal MP4 playback and truncated MP4 playback."
+
+      - name: Publish verified ARM64 APK
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          TAG="ibrahim-player-v1.0.0-build-${GITHUB_RUN_NUMBER}"
+          TAG="ibrahim-player-mpv-v1.0.0-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
-            "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-1.0.0-ARM64.apk" \
+            "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.0.0-ARM64.apk" \
             "$RUNNER_TEMP/ibrahim-player/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Ibrahim Player 1.0.0 ARM64 — Build ${GITHUB_RUN_NUMBER}" \
-            --notes "Native Android video player for arm64-v8a. Built with VideoLAN LibVLC 3.7.8. Includes local library, queue playback, resume, track selection, subtitle controls, playback speed, PiP and optional damaged-stream tolerance. Debug-signed personal APK. Third-party notices and source are in video-player/."
+            --title "Ibrahim Player 1.0.0 — MPV / FFmpeg ARM64 — Build ${GITHUB_RUN_NUMBER}" \
+            --notes "Ibrahim-branded Arabic Android player based on mpv-android 2026-09-17, libmpv and FFmpeg. Built for arm64-v8a. This release is published only after an Android emulator test plays a generated MP4 and a deliberately truncated MP4. Includes upstream MPV hardware/software decoding, gestures, advanced subtitles, playlist, PiP, settings and configuration support. The upstream source and license notices are preserved in the build source; third-party notices are in video-player/THIRD_PARTY_NOTICES.md."
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets

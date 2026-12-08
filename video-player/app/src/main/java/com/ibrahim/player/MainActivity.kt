@@ -179,7 +179,7 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(Color.rgb(120, 133, 154))
             setTextColor(Color.WHITE)
             textSize = 14f
-            singleLine = true
+            setSingleLine(true)
             setPadding(dp(16), 0, dp(16), 0)
             background = rounded(Color.rgb(29, 36, 49), dp(15))
         }

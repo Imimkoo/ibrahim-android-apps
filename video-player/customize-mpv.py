@@ -6,6 +6,7 @@ import sys
 
 root = Path(sys.argv[1]).resolve()
 overrides = Path(sys.argv[2]).resolve()
+browser = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
 
 def read(rel):
     p = root / rel
@@ -31,9 +32,31 @@ if "applicationId 'com.ibrahim.player.mpv'" not in gradle:
     )
     if count != 1:
         raise SystemExit("Could not set the custom application ID safely")
-gradle = re.sub(r"versionCode\s+\d+", "versionCode 3", gradle, count=1)
-gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.1.0"', gradle, count=1)
+gradle = re.sub(r"versionCode\s+\d+", "versionCode 4", gradle, count=1)
+gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.2.0"', gradle, count=1)
+gradle = re.sub(r"compileSdk\s*=\s*36", "compileSdk = 37", gradle, count=1)
+gradle = re.sub(r"minSdkVersion\s+23", "minSdkVersion 26", gradle, count=1)
+if browser:
+    deps = """    implementation 'org.mozilla.geckoview:geckoview:160.0.20261116130455'
+    implementation 'org.mozilla:rhino:1.8.0'
+    implementation 'androidx.core:core-ktx:1.19.1'
+    implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
+    implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
+    implementation 'io.github.junkfood02.youtubedl-android:aria2c:0.18.1'
+"""
+    if "org.mozilla.geckoview:geckoview" not in gradle:
+        gradle = gradle.replace("dependencies {", "dependencies {\n" + deps, 1)
 write(gradle_file, gradle)
+
+if browser:
+    root_build = read("build.gradle")
+    if "maven.mozilla.org/maven2" not in root_build:
+        root_build = root_build.replace(
+            "allprojects {\n    repositories {",
+            "allprojects {\n    repositories {\n        maven { url 'https://maven.mozilla.org/maven2/' }",
+            1
+        )
+        write("build.gradle", root_build)
 
 manifest_file = "app/src/main/AndroidManifest.xml"
 manifest = read(manifest_file)

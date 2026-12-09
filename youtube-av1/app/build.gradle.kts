@@ -12,35 +12,17 @@ android {
         applicationId = "com.ibrahim.youtube.av1"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
     }
 
-    flavorDimensions += "abi"
-
-    productFlavors {
-        create("arm64") {
-            dimension = "abi"
-            ndk {
-                abiFilters.add("arm64-v8a")
-            }
-        }
-        create("x64") {
-            dimension = "abi"
-            applicationIdSuffix = ".x64"
-            ndk {
-                abiFilters.add("x86_64")
-            }
-        }
+    defaultConfig {
+        ndk { abiFilters.add("arm64-v8a") }
     }
 
     buildTypes {
-        debug {
-            isDebuggable = true
-        }
-        release {
-            isMinifyEnabled = false
-        }
+        debug { isDebuggable = true }
+        release { isMinifyEnabled = false }
     }
 
     compileOptions {
@@ -50,6 +32,5 @@ android {
 }
 
 dependencies {
-    add("arm64Implementation", "org.mozilla.geckoview:geckoview-arm64-v8a:$geckoVersion")
-    add("x64Implementation", "org.mozilla.geckoview:geckoview-x86_64:$geckoVersion")
+    implementation("org.mozilla.geckoview:geckoview-arm64-v8a:$geckoVersion")
 }

@@ -132,7 +132,7 @@ shutil.copy2(file_paths_source, file_paths_destination)
 # Add the MPV library as a first-class destination in the browser's own menu.
 browser_main_file = "app/src/main/java/com/ibrahim/browser/MainActivity.kt"
 browser_main = read(browser_main_file)
-old_menu = """        val options = arrayOf("تبويب جديد", "المفضلة", "السجل", "مدير التنزيلات", "تنزيل فيديو من الصفحة الحالية", "إضافة الصفحة للمفضلة", "إدارة السكربتات", "إعادة تحميل الصفحة")
+old_menu = """        val options = arrayOf("تبويب جديد", "المفضلة", "السجل", "مدير التنزيلات", "تنزيل فيديو من الصفحة الحالية", "تشغيل الفيديو في MPV مع تفضيل AV1", "إضافة الصفحة للمفضلة", "إدارة السكربتات", "إعادة تحميل الصفحة")
         AlertDialog.Builder(this).setTitle("إبراهيم").setItems(options) { _, which ->
             when (which) {
                 0 -> openTab("https://www.google.com")
@@ -146,29 +146,31 @@ old_menu = """        val options = arrayOf("تبويب جديد", "المفضل
                         showMessage("أُضيف الفيديو إلى قائمة التنزيلات")
                     } else showMessage("افتح صفحة الفيديو أولاً")
                 }
-                5 -> addBookmark()
-                6 -> scriptManager.showManager(this)
-                7 -> activeTab()?.session?.reload()
-            }
-        }.show()"""
-new_menu = """        val options = arrayOf("تبويب جديد", "المفضلة", "السجل", "مدير التنزيلات", "تنزيل فيديو من الصفحة الحالية", "مكتبة الفيديو والمشغل", "إضافة الصفحة للمفضلة", "إدارة السكربتات", "إعادة تحميل الصفحة")
-        AlertDialog.Builder(this).setTitle("إبراهيم").setItems(options) { _, which ->
-            when (which) {
-                0 -> openTab("https://www.google.com")
-                1 -> showSavedPages("bookmarks", "المفضلة")
-                2 -> showSavedPages("history", "السجل")
-                3 -> showDownloads()
-                4 -> {
-                    val url = activeTab()?.url.orEmpty()
-                    if (url.startsWith("http://") || url.startsWith("https://")) {
-                        DownloadService.enqueueYtDlp(this, url, "best")
-                        showMessage("أُضيف الفيديو إلى قائمة التنزيلات")
-                    } else showMessage("افتح صفحة الفيديو أولاً")
-                }
-                5 -> startActivity(Intent().setClassName(this, "is.xyz.mpv.MainActivity"))
+                5 -> playCurrentPageInMpv()
                 6 -> addBookmark()
                 7 -> scriptManager.showManager(this)
                 8 -> activeTab()?.session?.reload()
+            }
+        }.show()"""
+new_menu = """        val options = arrayOf("تبويب جديد", "المفضلة", "السجل", "مدير التنزيلات", "تنزيل فيديو من الصفحة الحالية", "تشغيل الفيديو في MPV مع تفضيل AV1", "مكتبة الفيديو والمشغل", "إضافة الصفحة للمفضلة", "إدارة السكربتات", "إعادة تحميل الصفحة")
+        AlertDialog.Builder(this).setTitle("إبراهيم").setItems(options) { _, which ->
+            when (which) {
+                0 -> openTab("https://www.google.com")
+                1 -> showSavedPages("bookmarks", "المفضلة")
+                2 -> showSavedPages("history", "السجل")
+                3 -> showDownloads()
+                4 -> {
+                    val url = activeTab()?.url.orEmpty()
+                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                        DownloadService.enqueueYtDlp(this, url, "best")
+                        showMessage("أُضيف الفيديو إلى قائمة التنزيلات")
+                    } else showMessage("افتح صفحة الفيديو أولاً")
+                }
+                5 -> playCurrentPageInMpv()
+                6 -> startActivity(Intent().setClassName(this, "is.xyz.mpv.MainActivity"))
+                7 -> addBookmark()
+                8 -> scriptManager.showManager(this)
+                9 -> activeTab()?.session?.reload()
             }
         }.show()"""
 if old_menu not in browser_main:

@@ -108,7 +108,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
         Thread {
             val found = mutableListOf<IbrahimVideo>()
             val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            val cols = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED, MediaStore.Video.Media.RELATIVE_PATH)
+            val cols = if (Build.VERSION.SDK_INT >= 29) arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED, MediaStore.Video.Media.RELATIVE_PATH) else arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED)
             try {
                 context.contentResolver.query(collection, cols, null, null, null)?.use { c: Cursor ->
                     val id = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
@@ -116,7 +116,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
                     val duration = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
                     val size = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
                     val date = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
-                    val folder = c.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+                    val folder = if (Build.VERSION.SDK_INT >= 29) c.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH) else -1
                     while (c.moveToNext()) {
                         val mediaId = c.getLong(id)
                         found.add(IbrahimVideo(Uri.withAppendedPath(collection, mediaId.toString()), c.getString(name) ?: "فيديو بدون اسم", c.getLong(duration), c.getLong(size), if (folder >= 0) c.getString(folder).orEmpty() else "", c.getLong(date)))

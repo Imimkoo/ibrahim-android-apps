@@ -57,13 +57,22 @@ write(gradle_file, gradle)
 
 if browser:
     root_build = read("build.gradle")
+    # youtubedl-android 0.18.1 publishes Kotlin 2.4 metadata; the pinned
+    # MPV source uses 2.2.21, which cannot consume that library.
+    root_build = root_build.replace(
+        "ext.kotlin_version = '2.2.21'",
+        "ext.kotlin_version = '2.4.0'",
+        1
+    )
     if "maven.mozilla.org/maven2" not in root_build:
         root_build = root_build.replace(
             "allprojects {\n    repositories {",
             "allprojects {\n    repositories {\n        maven { url 'https://maven.mozilla.org/maven2/' }",
             1
         )
-        write("build.gradle", root_build)
+    if "ext.kotlin_version = '2.4.0'" not in root_build:
+        raise SystemExit("Unified browser build requires Kotlin Gradle plugin 2.4.0")
+    write("build.gradle", root_build)
 
 manifest_file = "app/src/main/AndroidManifest.xml"
 manifest = read(manifest_file)

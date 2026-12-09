@@ -67,7 +67,10 @@ jobs:
           cp "$APK" "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.4-ARM64.apk"
           sha256sum "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.4-ARM64.apk" > "$RUNNER_TEMP/youtube-av1/SHA256SUMS.txt"
 
+      # GitHub artifact storage can be full. Release upload is independent of this optional convenience artifact.
       - name: Upload installable APK artifact
+        id: upload_artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Ibrahim-YouTube-AV1-1.0.4-ARM64
@@ -78,11 +81,13 @@ jobs:
           retention-days: 30
 
       - name: Publish direct APK release
+        if: always() && steps.upload_artifact.outcome != 'cancelled'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
+          test -s "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.4-ARM64.apk"
           TAG="ibrahim-youtube-av1-v1.0.4-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
             "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.4-ARM64.apk" \

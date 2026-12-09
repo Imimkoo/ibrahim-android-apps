@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "Ibrahim YouTube AV1 Preference",
-  "version": "1.0.0",
-  "description": "Advertises Gecko's real AV1 decoding capability to YouTube and prefers AV1 when available.",
+  "name": "Ibrahim YouTube AV1 Priority",
+  "version": "1.0.1",
+  "description": "Always prefers AV1 when Gecko confirms it can decode AV1.",
   "browser_specific_settings": {
     "gecko": {
       "id": "ibrahim-youtube-av1@local"
@@ -10,8 +10,15 @@
   },
   "content_scripts": [
     {
-      "matches": ["*://youtube.com/*", "*://*.youtube.com/*"],
-      "js": ["av1-preference.js"],
+      "matches": [
+        "*://youtube.com/*",
+        "*://*.youtube.com/*",
+        "*://youtube-nocookie.com/*",
+        "*://*.youtube-nocookie.com/*"
+      ],
+      "js": [
+        "av1-preference.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": false

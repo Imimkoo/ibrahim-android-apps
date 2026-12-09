@@ -37,7 +37,9 @@ class MainActivity : Activity() {
         private const val HOME_URL = "https://m.youtube.com/"
         private const val EXTENSION_ID = "ibrahim-youtube-av1@local"
         private const val EXTENSION_URI = "resource://android/assets/youtube-av1/"
-        @Volatile private var sharedRuntime: GeckoRuntime? = null
+
+        @Volatile
+        private var sharedRuntime: GeckoRuntime? = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,6 +48,10 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.rgb(12, 14, 18)
         window.navigationBarColor = Color.BLACK
         buildInterface()
+
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+
         initialiseGecko()
     }
 
@@ -55,24 +61,27 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
+
         toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(5), dp(8), dp(5))
             setBackgroundColor(Color.rgb(15, 18, 23))
         }
+
         val backButton = makeButton("‹", "رجوع") {
-            if (canGoBack) session.goBack() else finish()
+            if (canGoBack && ::session.isInitialized) session.goBack() else finish()
         }
         val homeButton = makeButton("⌂", "الرئيسية") {
-            session.loadUri(HOME_URL)
+            if (::session.isInitialized) session.loadUri(HOME_URL)
         }
         val reloadButton = makeButton("↻", "إعادة التحميل") {
-            session.reload()
+            if (::session.isInitialized) session.reload()
         }
+
         statusText = TextView(this).apply {
-            text = "Ibrahim  •  AV1"
-            textSize = 12f
+            text = "Ibrahim  •  AV1 PRIORITY"
+            textSize = 11f
             setTextColor(Color.rgb(177, 190, 204))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER_VERTICAL
@@ -80,23 +89,30 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(7), 0, dp(5), 0)
         }
+
         val av1Button = makeButton("AV1", "معلومات AV1") {
             AlertDialog.Builder(this)
                 .setTitle("Ibrahim YouTube AV1")
                 .setMessage(
-                    "محرك GeckoView مع مسار AV1 البرمجي dav1d مفعّل.\n\n" +
-                    "التطبيق يفضّل AV1 عندما يعلن المحرك أنه قادر على فكّه، ويترك الترميزات الأخرى كخطة احتياط.\n\n" +
-                    "فك AV1 بالمعالج قد يستهلك طاقة أكبر. لو ظهر تقطيع، قلّل الجودة إلى 480p أو 360p."
+                    "تفضيل AV1 الدائم مفعّل داخل YouTube.\n\n" +
+                    "محرك GeckoView مهيأ لفك AV1 برمجيًا عبر dav1d. ويُعطى AV1 أولوية أعلى في تقييم الترميزات.\n\n" +
+                    "مهم: تفضيل الترميز لا يجعل فك AV1 البرمجي موفرًا للبطارية فعليًا؛ قد يزيد استهلاك المعالج. " +
+                    "لو ظهر تقطيع، قلّل الجودة إلى 480p أو 720p."
                 )
                 .setPositiveButton("تمام", null)
                 .show()
         }
+
         toolbar.addView(backButton, buttonLayoutParams())
         toolbar.addView(homeButton, buttonLayoutParams())
         toolbar.addView(reloadButton, buttonLayoutParams())
         toolbar.addView(statusText, LinearLayout.LayoutParams(0, dp(42), 1f))
         toolbar.addView(av1Button, buttonLayoutParams())
-        browserView = GeckoView(this).apply { setBackgroundColor(Color.BLACK) }
+
+        browserView = GeckoView(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }
+
         root.addView(toolbar, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
         ))
@@ -112,6 +128,7 @@ class MainActivity : Activity() {
             assets.open("geckoview.yaml").use { input ->
                 configFile.outputStream().use { output -> input.copyTo(output) }
             }
+
             runtime = sharedRuntime ?: synchronized(MainActivity::class.java) {
                 sharedRuntime ?: GeckoRuntime.create(
                     applicationContext,
@@ -121,12 +138,14 @@ class MainActivity : Activity() {
                         .build()
                 ).also { sharedRuntime = it }
             }
-            Log.i(TAG, "Gecko runtime created; AV1/dav1d preferences configured")
+
+            Log.i(TAG, "Gecko runtime created; dav1d AV1 preferences configured")
+
             runtime.webExtensionController
                 .ensureBuiltIn(EXTENSION_URI, EXTENSION_ID)
                 .accept(
                     { _: WebExtension? ->
-                        Log.i(TAG, "Built-in AV1 preference extension ready")
+                        Log.i(TAG, "Built-in AV1 priority extension ready")
                         openYouTubeSession()
                     },
                     { error: Throwable? ->
@@ -134,7 +153,7 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             Toast.makeText(
                                 this,
-                                "طبقة تفضيل AV1 لم تبدأ؛ سيظل محرك Gecko متاحًا.",
+                                "تعذر تثبيت طبقة تفضيل AV1؛ سيظل محرك Gecko متاحًا.",
                                 Toast.LENGTH_LONG
                             ).show()
                         }
@@ -143,49 +162,68 @@ class MainActivity : Activity() {
                 )
         } catch (error: Throwable) {
             Log.e(TAG, "Gecko initialisation failed", error)
-            Toast.makeText(this, "تعذر تشغيل محرك الفيديو: ${error.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "تعذر تشغيل محرك الفيديو: ${error.message}",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
     private fun openYouTubeSession() {
         if (isFinishing || sessionStarted) return
+
         val settings = GeckoSessionSettings.Builder()
             .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .usePrivateMode(false)
             .suspendMediaWhenInactive(false)
             .build()
+
         session = GeckoSession(settings)
+
         session.setContentDelegate(object : GeckoSession.ContentDelegate {
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
                 runOnUiThread { setVideoFullscreen(fullScreen) }
             }
+
             override fun onTitleChange(session: GeckoSession, title: String) {
                 runOnUiThread {
-                    statusText.text = title.takeIf { it.isNotBlank() } ?: "Ibrahim  •  AV1"
+                    statusText.text = title.takeIf { it.isNotBlank() }
+                        ?: "Ibrahim  •  AV1 PRIORITY"
                 }
             }
         })
+
         session.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
             override fun onCanGoBack(session: GeckoSession, value: Boolean) {
                 canGoBack = value
             }
         })
+
         session.setProgressDelegate(object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 runOnUiThread {
                     if (!isVideoFullscreen) statusText.text = "جارٍ تحميل YouTube…"
                 }
             }
+
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 runOnUiThread {
                     if (!isVideoFullscreen) {
-                        statusText.text = if (success) "YouTube  •  AV1" else "تعذّر تحميل الصفحة"
+                        statusText.text = if (success) {
+                            "YouTube  •  AV1 PRIORITY"
+                        } else {
+                            "تعذّر تحميل الصفحة"
+                        }
                     }
                 }
             }
         })
+
         session.open(runtime)
         browserView.setSession(session)
+        session.setActive(true)
+        session.setFocused(true)
         sessionStarted = true
         session.loadUri(HOME_URL)
         Log.i(TAG, "YouTube session opened with mobile GeckoView")
@@ -194,6 +232,7 @@ class MainActivity : Activity() {
     private fun setVideoFullscreen(enabled: Boolean) {
         isVideoFullscreen = enabled
         toolbar.visibility = if (enabled) View.GONE else View.VISIBLE
+
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (enabled) {
             View.SYSTEM_UI_FLAG_FULLSCREEN or
@@ -225,6 +264,7 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    @Suppress("DEPRECATION")
     override fun onBackPressed() {
         when {
             isVideoFullscreen -> setVideoFullscreen(false)

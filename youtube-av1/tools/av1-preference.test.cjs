@@ -14,40 +14,34 @@ class StorageMock {
   }
 }
 
-async function run() {
+function makeEnvironment({ av1NativeSupport }) {
   const localStorage = new StorageMock();
   const sessionStorage = new StorageMock();
   const videoProto = {
     canPlayType(type) {
-      return /av01/i.test(type) ? "maybe" : "probably";
+      return /av01/i.test(type) && av1NativeSupport ? "maybe" : "";
     }
   };
   const mse = {
     isTypeSupported(type) {
-      return /av01|avc1/i.test(type);
-    }
-  };
-  const managedMse = {
-    isTypeSupported(type) {
-      return /av01/i.test(type);
+      return /av01/i.test(type) ? av1NativeSupport : /avc1/i.test(type);
     }
   };
   const mediaCapabilities = {
     async decodingInfo(configuration) {
-      const type = configuration.video.contentType;
+      const av1 = /av01/i.test(configuration.video.contentType);
       return {
-        supported: /av01|avc1/i.test(type),
+        supported: av1 ? av1NativeSupport : true,
         smooth: true,
-        powerEfficient: !/av01/i.test(type)
+        powerEfficient: !av1
       };
     }
   };
-
   const window = {
     location: { hostname: "m.youtube.com", reload() {} },
     HTMLVideoElement: function HTMLVideoElement() {},
     MediaSource: mse,
-    ManagedMediaSource: managedMse,
+    ManagedMediaSource: undefined,
     __IBRAHIM_YOUTUBE_AV1__: false,
     console
   };
@@ -68,13 +62,23 @@ async function run() {
     console
   });
 
-  assert.equal(localStorage.getItem("yt-player-av1-pref"), "8192");
-  assert.equal(window.__IBRAHIM_AV1_PRIORITY_ACTIVE__, true);
-  assert.equal(videoProto.canPlayType('video/mp4; codecs="av01.0.05M.08"'), "maybe");
-  assert.equal(mse.isTypeSupported('video/mp4; codecs="av01.0.05M.08"'), true);
-  assert.equal(mse.isTypeSupported('video/mp4; codecs="avc1.640028"'), true);
+  return { window, localStorage, videoProto, mse, mediaCapabilities };
+}
 
-  const av1Result = await mediaCapabilities.decodingInfo({
+async function run() {
+  const supported = makeEnvironment({ av1NativeSupport: true });
+  assert.equal(supported.localStorage.getItem("yt-player-av1-pref"), "8192");
+  assert.equal(supported.window.__IBRAHIM_AV1_PRIORITY_ACTIVE__, true);
+  assert.equal(
+    supported.videoProto.canPlayType('video/mp4; codecs="av01.0.05M.08"'),
+    "maybe"
+  );
+  assert.equal(
+    supported.mse.isTypeSupported('video/mp4; codecs="av01.0.05M.08"'),
+    true
+  );
+
+  const nativeAv1Result = await supported.mediaCapabilities.decodingInfo({
     type: "file",
     video: {
       contentType: 'video/mp4; codecs="av01.0.05M.08"',
@@ -83,23 +87,19 @@ async function run() {
       framerate: 30
     }
   });
-  assert.equal(av1Result.supported, true);
-  assert.equal(av1Result.smooth, true);
-  assert.equal(av1Result.powerEfficient, true);
+  assert.equal(nativeAv1Result.supported, true);
+  assert.equal(nativeAv1Result.powerEfficient, false);
 
-  const h264Result = await mediaCapabilities.decodingInfo({
-    type: "file",
-    video: {
-      contentType: 'video/mp4; codecs="avc1.640028"',
-      width: 1280,
-      height: 720,
-      framerate: 30
-    }
-  });
-  assert.equal(h264Result.supported, true);
-  assert.equal(h264Result.powerEfficient, false);
+  const unsupported = makeEnvironment({ av1NativeSupport: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(unsupported.localStorage.getItem("yt-player-av1-pref"), null);
+  assert.equal(unsupported.window.__IBRAHIM_AV1_PRIORITY_ACTIVE__, undefined);
+  assert.equal(
+    unsupported.mse.isTypeSupported('video/mp4; codecs="av01.0.05M.08"'),
+    false
+  );
 
-  process.stdout.write("AV1 preference tests passed.\n");
+  process.stdout.write("AV1 preference tests passed; decoder support is never spoofed.\n");
 }
 
 run().catch((error) => {

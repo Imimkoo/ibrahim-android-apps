@@ -20,7 +20,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
@@ -49,10 +48,6 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
     private var sortMode = 0
     private val adapter = VideoGridAdapter()
     private val thumbPool = Executors.newFixedThreadPool(2)
-    private val permissionLauncher = fragment.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (hasPermission()) loadVideos() else showEmpty("اسمح بالوصول إلى الفيديوهات لعرض مكتبتك تلقائيًا")
-    }
-
     fun start() {
         favorites.addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet())
         grid.layoutManager = GridLayoutManager(context, 2)
@@ -91,7 +86,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
             Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
             else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-        permissionLauncher.launch(p)
+        fragment.requestPermissions(p, 4173)
     }
 
     private fun hasPermission() = when {

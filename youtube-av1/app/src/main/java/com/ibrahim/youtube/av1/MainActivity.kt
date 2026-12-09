@@ -94,10 +94,8 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("Ibrahim YouTube AV1")
                 .setMessage(
-                    "تفضيل AV1 الدائم مفعّل داخل YouTube.\n\n" +
-                    "محرك GeckoView مهيأ لفك AV1 برمجيًا عبر dav1d. ويُعطى AV1 أولوية أعلى في تقييم الترميزات.\n\n" +
-                    "مهم: تفضيل الترميز لا يجعل فك AV1 البرمجي موفرًا للبطارية فعليًا؛ قد يزيد استهلاك المعالج. " +
-                    "لو ظهر تقطيع، قلّل الجودة إلى 480p أو 720p."
+                    "التطبيق يفضّل AV1 فقط عندما يؤكد محرك Gecko أن فك الترميز متاح فعليًا. إذا لم يكن AV1 مدعومًا، يترك YouTube يختار الترميز المعتاد.\n\n" +
+                    "ملاحظة: فك AV1 بالمعالج قد يستهلك بطارية أكثر من فك ترميز مدعوم عتاديًا. لو ظهر تقطيع، قلّل الجودة إلى 480p أو 720p."
                 )
                 .setPositiveButton("تمام", null)
                 .show()
@@ -186,9 +184,9 @@ class MainActivity : Activity() {
                 runOnUiThread { setVideoFullscreen(fullScreen) }
             }
 
-            override fun onTitleChange(session: GeckoSession, title: String) {
+            override fun onTitleChange(session: GeckoSession, title: String?) {
                 runOnUiThread {
-                    statusText.text = title.takeIf { it.isNotBlank() }
+                    statusText.text = title?.takeIf { it.isNotBlank() }
                         ?: "Ibrahim  •  AV1 PRIORITY"
                 }
             }

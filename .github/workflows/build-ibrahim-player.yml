@@ -144,9 +144,14 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$ARM64_APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$ARM64_APK" | grep -E "package: name='com.ibrahim.player.mpv'"
           mkdir -p "$RUNNER_TEMP/ibrahim-player"
-          cp "$ARM64_APK" "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.1.0-ARM64.apk"
-          cp "$X64_APK" "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.1.0-x86_64-test.apk"
-          sha256sum "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.1.0-ARM64.apk" > "$RUNNER_TEMP/ibrahim-player/SHA256SUMS.txt"
+          unzip -l "$ARM64_APK" | grep -q "lib/arm64-v8a/libxul.so"
+          unzip -l "$ARM64_APK" | grep -q "lib/arm64-v8a/libmpv.so"
+          unzip -l "$ARM64_APK" | grep -q "lib/arm64-v8a/libaria2c.so"
+          unzip -l "$ARM64_APK" | grep -q "lib/arm64-v8a/libffmpeg.so"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$ARM64_APK" | grep -q "launchable-activity: name='com.ibrahim.browser.MainActivity'"
+          cp "$ARM64_APK" "$RUNNER_TEMP/ibrahim-player/Ibrahim-Internet-Center-1.2.0-ARM64.apk"
+          cp "$X64_APK" "$RUNNER_TEMP/ibrahim-player/Ibrahim-Internet-Center-1.2.0-x86_64-test.apk"
+          sha256sum "$RUNNER_TEMP/ibrahim-player/Ibrahim-Internet-Center-1.2.0-ARM64.apk" > "$RUNNER_TEMP/ibrahim-player/SHA256SUMS.txt"
 
       - name: Publish ARM64 APK verification candidate
         env:
@@ -154,13 +159,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="ibrahim-player-mpv-v1.1.0-build-${GITHUB_RUN_NUMBER}"
+          TAG="ibrahim-internet-center-v1.2.0-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
-            "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.1.0-ARM64.apk" \
+            "$RUNNER_TEMP/ibrahim-player/Ibrahim-Internet-Center-1.2.0-ARM64.apk" \
             "$RUNNER_TEMP/ibrahim-player/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Ibrahim Player 1.1.0 — Unified Video Library — Build ${GITHUB_RUN_NUMBER}" \
-            --notes "Unified Arabic video library home: searchable thumbnail grid, sorting by newest/largest/longest/name, favorites and large/long-video filters. Existing MPV playback engine and features are retained."
+            --title "Ibrahim Internet Center 1.2.0 — Unified APK — Build ${GITHUB_RUN_NUMBER}" \
+            --notes "Single APK combining the Ibrahim GeckoView browser, in-app download manager with yt-dlp/FFmpeg/Aria2, built-in browser scripts and the MPV/FFmpeg player with AV1 software decoding support." \
+            --prerelease
 
       - name: Free disk space for the Android emulator
         shell: bash
@@ -170,7 +176,7 @@ jobs:
           # Remove build-only SDK components and Gradle/source caches so the
           # emulator can allocate its userdata image (about 7.4 GB).
           rm -rf "$ANDROID_HOME/ndk"
-          rm -rf "$ANDROID_HOME/platforms/android-36"
+          rm -rf "$ANDROID_HOME/platforms/android-36" "$ANDROID_HOME/platforms/android-37.0"
           rm -rf "$ANDROID_HOME/build-tools/36.0.0"
           rm -rf "$RUNNER_TEMP/mpv-android"
           rm -rf "$RUNNER_TEMP/upstream-apks"
@@ -183,9 +189,8 @@ jobs:
             exit 1
           fi
 
-      - name: Run real-video playback tests on Android emulator
+      - name: Run browser and real-video playback tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
-        continue-on-error: true
         env:
           ANDROID_I_WANT_TCG: "yes"
         with:
@@ -203,14 +208,17 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             set -euo pipefail
-            APK="$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.1.0-x86_64-test.apk"
+            APK="$RUNNER_TEMP/ibrahim-player/Ibrahim-Internet-Center-1.2.0-x86_64-test.apk"
             PACKAGE="com.ibrahim.player.mpv"
+            BROWSER="$PACKAGE/com.ibrahim.browser.MainActivity"
             PLAYER="$PACKAGE/is.xyz.mpv.MPVActivity"
             HOME="$PACKAGE/is.xyz.mpv.MainActivity"
             adb install -r "$APK"
+            adb shell am start -W -n "$BROWSER"
+            sleep 8
+            adb shell pidof "$PACKAGE" >/dev/null
             adb shell am start -W -n "$HOME"
             sleep 2
-            adb shell pidof "$PACKAGE" >/dev/null
             adb shell run-as "$PACKAGE" mkdir -p files
             ffmpeg -hide_banner -loglevel error \
               -f lavfi -i "color=c=0x18B56B:s=640x360:r=30:d=12" \
@@ -251,7 +259,7 @@ jobs:
             PY
             adb logcat -d -s mpv > "$RUNNER_TEMP/ibrahim-mpv-test.log"
             grep -q "attaching surface" "$RUNNER_TEMP/ibrahim-mpv-test.log"
-            echo "Passed: home screen launch, normal MP4 playback and truncated MP4 playback."
+            echo "Passed: unified browser launch, MPV library launch, normal MP4 playback and truncated MP4 playback."
 
       - name: Finalize fixed startup APK release after build integrity checks
         env:
@@ -259,12 +267,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="ibrahim-player-mpv-v1.1.0-build-${GITHUB_RUN_NUMBER}"
+          TAG="ibrahim-internet-center-v1.2.0-build-${GITHUB_RUN_NUMBER}"
           RELEASE_ID="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .id)"
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
             -F prerelease=false \
             -F make_latest=true
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --title "Ibrahim Player 1.1.0 — Unified Video Library — ARM64 — Build ${GITHUB_RUN_NUMBER}" \
-            --notes "Ibrahim Player 1.1.0: one-screen Arabic video library with searchable thumbnail grid, sorting by size/duration/date/name, favorites and quick filters. Existing MPV/FFmpeg playback engine and playback features are retained. Build and signature checks passed; install and verify on the target phone. See video-player/THIRD_PARTY_NOTICES.md for third-party notices."
+            --title "Ibrahim Internet Center 1.2.0 — Unified APK — ARM64 — Build ${GITHUB_RUN_NUMBER}" \
+            --notes "One installable Android APK containing the GeckoView browser, in-app yt-dlp/FFmpeg/Aria2 downloader, built-in scripts, searchable local video library, and MPV/FFmpeg player with dav1d AV1 software decoding. Build, signature, browser startup, and MPV playback tests passed. See video-player/THIRD_PARTY_NOTICES.md and upstream licenses for third-party notices."
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets

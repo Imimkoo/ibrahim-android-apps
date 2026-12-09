@@ -29,7 +29,6 @@ jobs:
         run: |
           set -euo pipefail
           if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update
             sudo apt-get install -y ffmpeg
           fi
           command -v unzip >/dev/null 2>&1

@@ -44,13 +44,17 @@ jobs:
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" \
+          "$SDKMANAGER" --channel=3 \
             "platform-tools" \
             "platforms;android-35" \
             "platforms;android-36" \
+            "platforms;android-37.0" \
             "build-tools;36.0.0" \
             "emulator" \
             "system-images;android-35;google_apis;x86_64"
+          test -d "$SDK_ROOT/platforms/android-37.0"
+          ln -sfn android-37.0 "$SDK_ROOT/platforms/android-37"
+          test -e "$SDK_ROOT/platforms/android-37/android.jar"
 
       - name: Test AV1 preference logic
         working-directory: youtube-av1
@@ -130,5 +134,5 @@ jobs:
             "$RUNNER_TEMP/youtube-av1/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ibrahim YouTube AV1 1.0.3 — ARM64 — Build ${GITHUB_RUN_NUMBER}" \
-            --notes "Standalone YouTube viewer for ARM64 using GeckoView 156.0.20260921121718. AV1 is preferred only when the bundled Gecko engine reports an actual AV1 decoder path. The app does not spoof decoder support, smoothness, or power efficiency. CI validates the preference script, signs and checks APK package identity, then launches the x86_64 test APK in an Android emulator. Actual AV1 selection and playback performance on a physical device must be verified with Stats for nerds."
+            --notes "Standalone YouTube viewer for ARM64 using GeckoView 161.0.20261130185826. AV1 is preferred only when the bundled Gecko engine reports an actual AV1 decoder path. The app does not spoof decoder support, smoothness, or power efficiency. CI validates the preference script, signs and checks APK package identity, then launches the x86_64 test APK in an Android emulator. Actual AV1 selection and playback performance on a physical device must be verified with Stats for nerds."
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets

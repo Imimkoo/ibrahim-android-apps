@@ -96,6 +96,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
     }
 
     fun onResume() { if (hasPermission()) loadVideos() }
+    fun onPermissionResult() { if (hasPermission()) loadVideos() else showEmpty("اسمح بالوصول إلى الفيديوهات لعرض مكتبتك تلقائيًا") }
 
     private fun loadVideos() {
         if (!hasPermission()) return

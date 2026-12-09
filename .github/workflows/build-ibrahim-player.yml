@@ -19,6 +19,13 @@ jobs:
       - name: Check out Ibrahim customization
         uses: actions/checkout@v4
 
+      - name: Check out Ibrahim Browser module
+        uses: actions/checkout@v4
+        with:
+          repository: Imimkoo/ibrahim-browser
+          ref: main
+          path: ibrahim-browser
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -53,6 +60,7 @@ jobs:
             "platform-tools" \
             "platforms;android-35" \
             "platforms;android-36" \
+            "platforms;android-37.0" \
             "build-tools;36.0.0" \
             "ndk;30.0.16248370" \
             "emulator" \
@@ -114,7 +122,8 @@ jobs:
           set -euo pipefail
           python3 video-player/customize-mpv.py \
             "$RUNNER_TEMP/mpv-android" \
-            "$GITHUB_WORKSPACE/video-player/mpv-overrides"
+            "$GITHUB_WORKSPACE/video-player/mpv-overrides" \
+            "$GITHUB_WORKSPACE/ibrahim-browser"
           printf '%s\n' \
             "# Build-time NDK metadata for the upstream Gradle project" \
             "ndkVersion=30.0.16248370" \

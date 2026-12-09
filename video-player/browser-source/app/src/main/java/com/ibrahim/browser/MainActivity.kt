@@ -22,6 +22,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.GeckoRuntime
@@ -291,12 +294,41 @@ class MainActivity : Activity(), BrowserScriptApi.Host {
         showMessage("أُضيف إلى مدير التنزيلات: $filename")
     }
 
+    private fun playCurrentPageInMpv() {
+        val pageUrl = activeTab()?.url.orEmpty()
+        if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) {
+            showMessage("افتح صفحة الفيديو أولاً")
+            return
+        }
+        showMessage("جاري استخراج رابط التشغيل واختيار AV1 إن توفر...")
+        downloadExecutor.execute {
+            try {
+                YoutubeDL.getInstance().init(applicationContext)
+                FFmpeg.getInstance().init(applicationContext)
+                val request = YoutubeDLRequest(pageUrl)
+                request.addOption("-f", "best")
+                request.addOption("-S", "vcodec:av01,res,br")
+                val info = YoutubeDL.getInstance().getInfo(request)
+                val streamUrl = info.url
+                if (streamUrl.isNullOrBlank()) throw IllegalStateException("الموقع لم يوفر رابط تشغيل مباشر")
+                runOnUiThread {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(streamUrl))
+                        .setClassName(this, "is.xyz.mpv.MPVActivity")
+                    if (intent.resolveActivity(packageManager) != null) startActivity(intent)
+                    else showMessage("مشغل MPV غير متاح في هذه النسخة")
+                }
+            } catch (error: Exception) {
+                showMessage("تعذر تجهيز الفيديو: " + (error.message ?: "خطأ غير معروف"))
+            }
+        }
+    }
+
     private fun showDownloads() {
         startActivity(Intent(this, DownloadActivity::class.java))
     }
 
     private fun showBrowserMenu() {
-        val options = arrayOf("تبويب جديد", "المفضلة", "السجل", "مدير التنزيلات", "تنزيل فيديو من الصفحة الحالية", "إضافة الصفحة للمفضلة", "إدارة السكربتات", "إعادة تحميل الصفحة")
+        val options = arrayOf("تبويب جديد", "المفضلة", "السجل", "مدير التنزيلات", "تنزيل فيديو من الصفحة الحالية", "تشغيل الفيديو في MPV مع تفضيل AV1", "إضافة الصفحة للمفضلة", "إدارة السكربتات", "إعادة تحميل الصفحة")
         AlertDialog.Builder(this).setTitle("إبراهيم").setItems(options) { _, which ->
             when (which) {
                 0 -> openTab("https://www.google.com")
@@ -310,9 +342,10 @@ class MainActivity : Activity(), BrowserScriptApi.Host {
                         showMessage("أُضيف الفيديو إلى قائمة التنزيلات")
                     } else showMessage("افتح صفحة الفيديو أولاً")
                 }
-                5 -> addBookmark()
-                6 -> scriptManager.showManager(this)
-                7 -> activeTab()?.session?.reload()
+                5 -> playCurrentPageInMpv()
+                6 -> addBookmark()
+                7 -> scriptManager.showManager(this)
+                8 -> activeTab()?.session?.reload()
             }
         }.show()
     }

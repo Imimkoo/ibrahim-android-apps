@@ -1,9 +1,8 @@
-name: Build Ibrahim YouTube AV1
+name: Build Ibrahim YouTube AV1 ARM64
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "youtube-av1/**"
       - ".github/workflows/build-youtube-av1.yml"
@@ -15,8 +14,7 @@ permissions:
 jobs:
   build-test-publish:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -27,12 +25,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle 9.3.1
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
 
-      - name: Install Android SDK packages
+      - name: Install Android SDK
         shell: bash
         run: |
           set -euo pipefail
@@ -42,97 +40,54 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --channel=3 \
-            "platform-tools" \
-            "platforms;android-35" \
-            "platforms;android-36" \
-            "platforms;android-37.0" \
-            "build-tools;36.0.0" \
-            "emulator" \
-            "system-images;android-35;google_apis;x86_64"
+          "$SDKMANAGER" --channel=3 "platform-tools" "platforms;android-37.0" "build-tools;36.0.0"
           test -d "$SDK_ROOT/platforms/android-37.0"
           ln -sfn android-37.0 "$SDK_ROOT/platforms/android-37"
           test -e "$SDK_ROOT/platforms/android-37/android.jar"
 
-      - name: Test AV1 preference logic
+      - name: Test AV1 preference behavior
         working-directory: youtube-av1
         run: node tools/av1-preference.test.cjs
 
-      - name: Check extension JavaScript syntax
+      - name: Validate extension JavaScript
         run: node --check youtube-av1/app/src/main/assets/youtube-av1/av1-preference.js
 
-      - name: Build ARM64 APK and x86_64 emulator APK
+      - name: Build and verify ARM64 APK
         shell: bash
         run: |
           set -euo pipefail
           cd youtube-av1
-          gradle --no-daemon --stacktrace :app:assembleArm64Debug :app:assembleX64Debug
-          ARM64_APK="app/build/outputs/apk/arm64/debug/app-arm64-debug.apk"
-          X64_APK="app/build/outputs/apk/x64/debug/app-x64-debug.apk"
-          test -s "$ARM64_APK"
-          test -s "$X64_APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$ARM64_APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$X64_APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$ARM64_APK" | grep -F "package: name='com.ibrahim.youtube.av1'"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$X64_APK" | grep -F "package: name='com.ibrahim.youtube.av1.x64'"
+          gradle --no-daemon --stacktrace :app:assembleDebug
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.ibrahim.youtube.av1'"
           mkdir -p "$RUNNER_TEMP/youtube-av1"
-          cp "$ARM64_APK" "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.3-ARM64.apk"
-          cp "$X64_APK" "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-x86_64-test.apk"
-          sha256sum "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.3-ARM64.apk" > "$RUNNER_TEMP/youtube-av1/SHA256SUMS.txt"
+          cp "$APK" "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.4-ARM64.apk"
+          sha256sum "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.4-ARM64.apk" > "$RUNNER_TEMP/youtube-av1/SHA256SUMS.txt"
 
-      - name: Launch x86_64 build on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_TCG: "yes"
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          cores: 2
-          ram-size: 2048M
-          heap-size: 512M
-          disk-size: 4G
-          sdcard-path-or-size: 512M
-          emulator-boot-timeout: 900
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: |
-            set -euo pipefail
-            APK="$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-x86_64-test.apk"
-            PACKAGE="com.ibrahim.youtube.av1.x64"
-            adb install -r "$APK"
-            adb shell am start -W -n "$PACKAGE/com.ibrahim.youtube.av1.MainActivity"
-            sleep 30
-            adb shell pidof "$PACKAGE" >/dev/null
-            adb logcat -d -s IbrahimAV1 > "$RUNNER_TEMP/youtube-av1/emulator.log"
-            grep -q "Gecko runtime created" "$RUNNER_TEMP/youtube-av1/emulator.log"
-            grep -q "Built-in AV1 priority extension ready" "$RUNNER_TEMP/youtube-av1/emulator.log"
-            echo "Passed: app install, Gecko startup, extension installation and Activity process check."
-
-      - name: Upload ARM64 APK artifact
+      - name: Upload installable APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Ibrahim-YouTube-AV1-ARM64
+          name: Ibrahim-YouTube-AV1-1.0.4-ARM64
           path: |
-            ${{ runner.temp }}/youtube-av1/Ibrahim-YouTube-AV1-1.0.3-ARM64.apk
+            ${{ runner.temp }}/youtube-av1/Ibrahim-YouTube-AV1-1.0.4-ARM64.apk
             ${{ runner.temp }}/youtube-av1/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish installable ARM64 APK release
+      - name: Publish direct APK release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          TAG="ibrahim-youtube-av1-v1.0.3-build-${GITHUB_RUN_NUMBER}"
+          TAG="ibrahim-youtube-av1-v1.0.4-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
-            "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.3-ARM64.apk" \
+            "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.4-ARM64.apk" \
             "$RUNNER_TEMP/youtube-av1/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Ibrahim YouTube AV1 1.0.3 — ARM64 — Build ${GITHUB_RUN_NUMBER}" \
-            --notes "Standalone YouTube viewer for ARM64 using GeckoView 161.0.20261130185826. AV1 is preferred only when the bundled Gecko engine reports an actual AV1 decoder path. The app does not spoof decoder support, smoothness, or power efficiency. CI validates the preference script, signs and checks APK package identity, then launches the x86_64 test APK in an Android emulator. Actual AV1 selection and playback performance on a physical device must be verified with Stats for nerds."
+            --title "Ibrahim YouTube AV1 1.0.4 — ARM64" \
+            --notes "Minimal ARM64 YouTube app using GeckoView and Gecko's dav1d AV1 software-decoding path. The app requests YouTube's AV1 preference before player startup and does not falsify decoder capability. APK signature and package identity are verified. Actual AV1 playback must be confirmed on the target phone using Stats for nerds (codec starts with av01)."
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets

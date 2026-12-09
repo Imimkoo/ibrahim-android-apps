@@ -90,7 +90,7 @@ permission_block = """    <uses-permission android:name="android.permission.READ
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 """
 if "android.permission.READ_MEDIA_VIDEO" not in manifest:
-    manifest = manifest.replace("<application", permission_block + "\\n    <application", 1)
+    manifest = manifest.replace("<application", permission_block + "\n    <application", 1)
 write(manifest_file, manifest)
 
 # Ensure the non-Arabic locale has Ibrahim branding too.

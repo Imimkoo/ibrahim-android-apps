@@ -134,6 +134,37 @@ jobs:
           cp "$X64_APK" "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.0.0-x86_64-test.apk"
           sha256sum "$RUNNER_TEMP/ibrahim-player/Ibrahim-Player-MPV-1.0.0-ARM64.apk" > "$RUNNER_TEMP/ibrahim-player/SHA256SUMS.txt"
 
+      - name: Upload ARM64 APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ibrahim-Player-MPV-1.0.0-ARM64
+          path: |
+            ${{ runner.temp }}/ibrahim-player/Ibrahim-Player-MPV-1.0.0-ARM64.apk
+            ${{ runner.temp }}/ibrahim-player/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Free disk space for the Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The APKs have already been copied to RUNNER_TEMP and uploaded.
+          # Remove build-only SDK components and Gradle/source caches so the
+          # emulator can allocate its userdata image (about 7.4 GB).
+          rm -rf "$ANDROID_HOME/ndk"
+          rm -rf "$ANDROID_HOME/platforms/android-36"
+          rm -rf "$ANDROID_HOME/build-tools/36.0.0"
+          rm -rf "$RUNNER_TEMP/mpv-android"
+          rm -rf "$RUNNER_TEMP/upstream-apks"
+          rm -rf "$HOME/.gradle/caches" "$HOME/.gradle/daemon" "$HOME/.gradle/native" "$HOME/.gradle/wrapper"
+          sudo apt-get clean
+          df -h "$RUNNER_TEMP"
+          AVAIL_KB="$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          if [ "$AVAIL_KB" -lt 8500000 ]; then
+            echo "Not enough free disk space for the Android emulator: ${AVAIL_KB} KB"
+            exit 1
+          fi
+
       - name: Run real-video playback tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:

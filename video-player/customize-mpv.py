@@ -78,7 +78,7 @@ fragment = fragment.replace(
 # The upstream optional "remember last source" switch is removed from the
 # simplified Ibrahim home screen. Persist the last source automatically.
 fragment = fragment.replace(
-    "        if (!binding.switch1.isChecked)\\n            return\\n        binding.switch1.isChecked = false\\n",
+    "        if (!binding.switch1.isChecked)\n            return\n        binding.switch1.isChecked = false\n",
     ""
 )
 fragment = fragment.replace(

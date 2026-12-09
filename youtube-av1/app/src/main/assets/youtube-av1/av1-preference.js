@@ -1,118 +1,57 @@
 (() => {
   "use strict";
 
+  // Run at document_start in YouTube's MAIN world, before its player code.
   if (window.__IBRAHIM_YOUTUBE_AV1__) return;
   window.__IBRAHIM_YOUTUBE_AV1__ = true;
 
-  const AV1_PREF_KEY = "yt-player-av1-pref";
-  const AV1_PREF_VALUE = "8192";
-  const AV1_RE = /\\bav0?1\\b/i;
-  const NativeVideo = window.HTMLVideoElement;
-  const NativeMediaSource = window.MediaSource;
-  const NativeManagedMediaSource = window.ManagedMediaSource;
-  const nativeCanPlayType = NativeVideo && NativeVideo.prototype
-    ? NativeVideo.prototype.canPlayType
-    : null;
-  const nativeMseIsSupported = NativeMediaSource &&
-    typeof NativeMediaSource.isTypeSupported === "function"
-      ? NativeMediaSource.isTypeSupported.bind(NativeMediaSource)
-      : null;
-  const nativeManagedMseIsSupported = NativeManagedMediaSource &&
-    typeof NativeManagedMediaSource.isTypeSupported === "function"
-      ? NativeManagedMediaSource.isTypeSupported.bind(NativeManagedMediaSource)
-      : null;
-  const nativeDecodingInfo = navigator.mediaCapabilities &&
-    typeof navigator.mediaCapabilities.decodingInfo === "function"
-      ? navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities)
-      : null;
+  const KEY = "yt-player-av1-pref";
+  const VALUE = "8192"; // YouTube: prefer AV1 whenever a compatible stream exists.
 
-  const av1MimeTypes = [
-    'video/mp4; codecs="av01.0.05M.08"',
-    'video/mp4; codecs="av01.0.08M.08"',
-    'video/webm; codecs="av01.0.05M.08"',
-    'video/webm; codecs="av01.0.08M.08"'
-  ];
-
-  const videoProbe = document.createElement("video");
-
-  function nativeAv1Confirmed() {
-    return av1MimeTypes.some((mime) => {
-      try {
-        if (nativeCanPlayType &&
-            nativeCanPlayType.call(videoProbe, mime) !== "") return true;
-      } catch (_) {}
-      try {
-        if (nativeMseIsSupported && nativeMseIsSupported(mime)) return true;
-      } catch (_) {}
-      try {
-        if (nativeManagedMseIsSupported &&
-            nativeManagedMseIsSupported(mime)) return true;
-      } catch (_) {}
-      return false;
-    });
-  }
-
-  function persistAv1Preference() {
+  // Request AV1 unconditionally. Do NOT fake decoder APIs: Gecko/dav1d must
+  // truthfully report whether it can decode the selected stream.
+  function persistPreference() {
     try {
-      localStorage.setItem(AV1_PREF_KEY, AV1_PREF_VALUE);
-      const storagePrototype = Object.getPrototypeOf(localStorage);
-      Object.defineProperty(storagePrototype, AV1_PREF_KEY, {
-        configurable: true,
-        enumerable: true,
-        get() {
-          if (this === localStorage) return AV1_PREF_VALUE;
-          return this.getItem(AV1_PREF_KEY);
-        },
-        set(value) {
-          this.setItem(AV1_PREF_KEY, value);
-          return true;
-        }
-      });
-    } catch (_) {
-      try {
-        localStorage.setItem(AV1_PREF_KEY, AV1_PREF_VALUE);
-      } catch (_) {}
+      localStorage.setItem(KEY, VALUE);
+      const proto = Object.getPrototypeOf(localStorage);
+      const descriptor = Object.getOwnPropertyDescriptor(proto, KEY);
+      if (!descriptor || descriptor.configurable) {
+        Object.defineProperty(proto, KEY, {
+          configurable: true,
+          enumerable: true,
+          get() {
+            return this === localStorage ? VALUE : this.getItem(KEY);
+          },
+          set(value) {
+            this.setItem(KEY, value);
+            return true;
+          }
+        });
+      }
+    } catch (error) {
+      console.warn("[Ibrahim AV1] Could not persist YouTube AV1 preference", error);
     }
   }
 
-  function installAv1Preference() {
-    persistAv1Preference();
-    window.__IBRAHIM_AV1_PRIORITY_ACTIVE__ = true;
-    console.info("[Ibrahim AV1] AV1 preference enabled; native decoder support confirmed.");
-  }
+  persistPreference();
+  window.__IBRAHIM_AV1_PRIORITY_ACTIVE__ = true;
 
-  if (nativeAv1Confirmed()) {
-    installAv1Preference();
-    return;
-  }
-
-  if (nativeDecodingInfo) {
-    nativeDecodingInfo({
-      type: "file",
-      video: {
-        contentType: 'video/mp4; codecs="av01.0.05M.08"',
-        width: 1280,
-        height: 720,
-        bitrate: 1400000,
-        framerate: 30
-      }
-    }).then((result) => {
-      if (result && result.supported) {
-        installAv1Preference();
-        try {
-          sessionStorage.setItem("__IBRAHIM_AV1_PROBE_PASSED__", "1");
-          if (!sessionStorage.getItem("__IBRAHIM_AV1_PROBE_RELOADED__")) {
-            sessionStorage.setItem("__IBRAHIM_AV1_PROBE_RELOADED__", "1");
-            window.location.reload();
-          }
-        } catch (_) {}
-      } else {
-        console.warn("[Ibrahim AV1] No native AV1 decoder confirmed; YouTube's normal codec selection is preserved.");
-      }
-    }).catch(() => {
-      console.warn("[Ibrahim AV1] AV1 capability probe failed; YouTube's normal codec selection is preserved.");
-    });
-  } else {
-    console.warn("[Ibrahim AV1] AV1 capability APIs are unavailable; normal codec selection is preserved.");
-  }
+  // Record actual decoder capability for diagnostics without changing it.
+  const mimeTypes = [
+    'video/mp4; codecs="av01.0.05M.08"',
+    'video/mp4; codecs="av01.0.08M.08"',
+    'video/webm; codecs="av01.0.05M.08"'
+  ];
+  const video = document.createElement("video");
+  const canPlay = mimeTypes.some((mime) => {
+    try { return video.canPlayType(mime) !== ""; } catch (_) { return false; }
+  });
+  const mse = window.MediaSource;
+  const mseCanPlay = !!(mse && typeof mse.isTypeSupported === "function" &&
+    mimeTypes.some((mime) => {
+      try { return mse.isTypeSupported(mime); } catch (_) { return false; }
+    }));
+  window.__IBRAHIM_AV1_DECODER_REPORTED__ = canPlay || mseCanPlay;
+  console.info("[Ibrahim AV1] AV1 preference requested; decoder reported=" +
+    window.__IBRAHIM_AV1_DECODER_REPORTED__);
 })();

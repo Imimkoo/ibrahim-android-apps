@@ -307,11 +307,16 @@ write(pref_ui_file, pref_ui)
 
 # Build-time assertions: fail loudly if upstream changes invalidate the patch.
 assert "com.ibrahim.player.mpv" in read(gradle_file)
+assert "org.mozilla.geckoview:geckoview" in read(gradle_file)
+assert "youtubedl-android:library" in read(gradle_file)
+assert "com.ibrahim.browser.MainActivity" in read(manifest_file)
 assert '@drawable/ibrahim_launcher' in read(manifest_file)
+assert (root / "app/src/main/assets/ibrahim_extension/video-engine.js").is_file()
+assert (root / "app/src/main/java/com/ibrahim/browser/DownloadService.kt").is_file()
 layout = read("app/src/main/res/layout/fragment_main_screen.xml")
 required_ids = ("video_grid", "video_search", "video_sort", "video_filter_group", "refresh_library")
 missing_ids = [view_id for view_id in required_ids if f'@+id/{view_id}' not in layout]
 if missing_ids:
     raise SystemExit("Ibrahim library layout is missing required view IDs: " + ", ".join(missing_ids))
 assert (root / "app/src/main/jniLibs/arm64-v8a").is_dir()
-print("Ibrahim Player branding and home-screen customization applied.")
+print("Unified Ibrahim Internet Center browser, downloader and MPV player integration applied.")

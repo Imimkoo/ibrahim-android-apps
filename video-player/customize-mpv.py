@@ -42,8 +42,6 @@ if "applicationId 'com.ibrahim.player.mpv'" not in gradle:
 gradle = re.sub(r"versionCode\s+\d+", "versionCode 4", gradle, count=1)
 gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.2.0"', gradle, count=1)
 gradle = re.sub(r"compileSdk\s*=\s*36", "compileSdk = 37", gradle, count=1)
-if "compileSdkExtension" not in gradle:
-    gradle = gradle.replace("android {", "android {\\n    compileSdkExtension = 2", 1)
 gradle = re.sub(r"minSdkVersion\s+23", "minSdkVersion 26", gradle, count=1)
 if browser and "useLegacyPackaging" not in gradle:
     gradle = gradle.replace(

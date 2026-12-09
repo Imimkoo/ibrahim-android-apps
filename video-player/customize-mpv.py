@@ -31,8 +31,8 @@ if "applicationId 'com.ibrahim.player.mpv'" not in gradle:
     )
     if count != 1:
         raise SystemExit("Could not set the custom application ID safely")
-gradle = re.sub(r"versionCode\s+\d+", "versionCode 2", gradle, count=1)
-gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.0.1"', gradle, count=1)
+gradle = re.sub(r"versionCode\s+\d+", "versionCode 3", gradle, count=1)
+gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.1.0"', gradle, count=1)
 write(gradle_file, gradle)
 
 manifest_file = "app/src/main/AndroidManifest.xml"
@@ -58,6 +58,40 @@ for source, destination in [
     destination_path = root / destination
     destination_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(overrides / source, destination_path)
+
+# Install the actual launcher library into the pinned upstream application.
+library_source = overrides / "IbrahimLibrary.kt"
+library_destination = root / "app/src/main/java/is/xyz/mpv/IbrahimLibrary.kt"
+library_destination.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(library_source, library_destination)
+
+fragment_file = "app/src/main/java/is/xyz/mpv/MainScreenFragment.kt"
+fragment = read(fragment_file)
+fragment = fragment.replace(
+    "class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {",
+    "class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {\n    private lateinit var ibrahimLibrary: IbrahimLibrary"
+)
+fragment = fragment.replace(
+    "        onConfigurationChanged(view.resources.configuration)",
+    "        ibrahimLibrary = IbrahimLibrary(this, binding.root)\n        ibrahimLibrary.start()\n        onConfigurationChanged(view.resources.configuration)"
+)
+fragment = fragment.replace(
+    "    override fun onResume() {\n        super.onResume()",
+    "    override fun onResume() {\n        super.onResume()\n        if (::ibrahimLibrary.isInitialized) ibrahimLibrary.onResume()"
+)
+if "ibrahimLibrary.start()" not in fragment:
+    raise SystemExit("Could not safely attach Ibrahim video library to upstream launcher")
+write(fragment_file, fragment)
+
+manifest_file = "app/src/main/AndroidManifest.xml"
+manifest = read(manifest_file)
+permission_block = """    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+"""
+if "android.permission.READ_MEDIA_VIDEO" not in manifest:
+    manifest = manifest.replace("<application", permission_block + "\\n    <application", 1)
+write(manifest_file, manifest)
 
 # Ensure the non-Arabic locale has Ibrahim branding too.
 strings_file = "app/src/main/res/values/strings.xml"

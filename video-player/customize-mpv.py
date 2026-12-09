@@ -211,12 +211,12 @@ if 'android:extractNativeLibs="true"' not in manifest:
     manifest = manifest.replace("<application", '<application\n        android:extractNativeLibs="true"', 1)
 
 # The browser is the launcher; MPV remains available as an in-app library.
-main_activity = re.search(r'<activity\s+android:name="\\.MainActivity"[\\s\\S]*?</activity>', manifest)
+main_activity = re.search(r'<activity\s+android:name="\.MainActivity"[\s\S]*?</activity>', manifest)
 if not main_activity:
     raise SystemExit("Could not locate upstream MPV launcher activity")
 old_activity = main_activity.group(0)
 new_activity, removed = re.subn(
-    r'\\s*<intent-filter>\\s*<action android:name="android.intent.action.MAIN"\\s*/>[\\s\\S]*?</intent-filter>',
+    r'\s*<intent-filter>\s*<action android:name="android.intent.action.MAIN"\s*/>[\s\S]*?</intent-filter>',
     "",
     old_activity,
     count=1,

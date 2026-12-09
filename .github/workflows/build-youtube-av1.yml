@@ -47,7 +47,7 @@ jobs:
           "$SDKMANAGER" \
             "platform-tools" \
             "platforms;android-35" \
-            "platforms;android-37" \
+            "platforms;android-36" \
             "build-tools;36.0.0" \
             "emulator" \
             "system-images;android-35;google_apis;x86_64"
@@ -74,9 +74,9 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$ARM64_APK" | grep -F "package: name='com.ibrahim.youtube.av1'"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$X64_APK" | grep -F "package: name='com.ibrahim.youtube.av1.x64'"
           mkdir -p "$RUNNER_TEMP/youtube-av1"
-          cp "$ARM64_APK" "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.1-ARM64.apk"
+          cp "$ARM64_APK" "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.2-ARM64.apk"
           cp "$X64_APK" "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-x86_64-test.apk"
-          sha256sum "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.1-ARM64.apk" > "$RUNNER_TEMP/youtube-av1/SHA256SUMS.txt"
+          sha256sum "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.2-ARM64.apk" > "$RUNNER_TEMP/youtube-av1/SHA256SUMS.txt"
 
       - name: Launch x86_64 build on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -113,7 +113,7 @@ jobs:
         with:
           name: Ibrahim-YouTube-AV1-ARM64
           path: |
-            ${{ runner.temp }}/youtube-av1/Ibrahim-YouTube-AV1-1.0.1-ARM64.apk
+            ${{ runner.temp }}/youtube-av1/Ibrahim-YouTube-AV1-1.0.2-ARM64.apk
             ${{ runner.temp }}/youtube-av1/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -124,11 +124,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="ibrahim-youtube-av1-v1.0.1-build-${GITHUB_RUN_NUMBER}"
+          TAG="ibrahim-youtube-av1-v1.0.2-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
-            "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.1-ARM64.apk" \
+            "$RUNNER_TEMP/youtube-av1/Ibrahim-YouTube-AV1-1.0.2-ARM64.apk" \
             "$RUNNER_TEMP/youtube-av1/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Ibrahim YouTube AV1 1.0.1 — ARM64 — Build ${GITHUB_RUN_NUMBER}" \
-            --notes "Standalone YouTube viewer for ARM64 with GeckoView AV1/dav1d and an always-prefer-AV1 player preference. The app overrides the YouTube power-efficiency scoring for AV1 as a selection hint; this does not mean software AV1 decoding consumes less battery in practice. CI validates the preference script, signs and checks APK package identity, then launches the x86_64 test APK in an Android emulator. Actual AV1 selection on a physical device must be verified with Stats for nerds."
+            --title "Ibrahim YouTube AV1 1.0.2 — ARM64 — Build ${GITHUB_RUN_NUMBER}" \
+            --notes "Standalone YouTube viewer for ARM64 using GeckoView. AV1 is preferred only when the bundled Gecko engine reports an actual AV1 decoder path. The app does not spoof decoder support or power efficiency. CI validates the preference script, signs and checks APK package identity, then launches the x86_64 test APK in an Android emulator. Actual AV1 selection and playback performance on a physical device must be verified with Stats for nerds."
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets

@@ -53,7 +53,6 @@ jobs:
             "platforms;android-36" \
             "platforms;android-37.0" \
             "build-tools;36.0.0" \
-            "ndk;30.0.16248370" \
             "emulator" \
             "system-images;android-35;google_apis;x86_64"
 
@@ -115,11 +114,6 @@ jobs:
             "$RUNNER_TEMP/mpv-android" \
             "$GITHUB_WORKSPACE/video-player/mpv-overrides" \
             "$GITHUB_WORKSPACE/video-player/browser-source"
-          printf '%s\n' \
-            "# Build-time NDK metadata for the upstream Gradle project" \
-            "ndkVersion=30.0.16248370" \
-            "ndkRoot=$ANDROID_HOME/ndk/30.0.16248370" \
-            > "$RUNNER_TEMP/mpv-android/ndk.properties"
 
       - name: Build Ibrahim Player debug APKs
         working-directory: ${{ runner.temp }}/mpv-android

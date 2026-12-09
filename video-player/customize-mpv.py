@@ -76,14 +76,16 @@ styles = read(styles_file)
 styles = styles.replace('<item name="colorPrimary">@color/primary</item>',
                         '<item name="colorPrimary">@color/primary</item>')
 needle = '<style name="FilePickerTheme" parent="Theme.AppCompat">'
+if needle not in styles:
+    raise SystemExit("File picker theme anchor not found")
 # The custom home screen uses Material 3 buttons. The upstream AppCompat-only
 # picker theme causes a runtime InflateException as soon as the launcher opens.
 styles = styles.replace(
-    '<style name="FilePickerTheme" parent="Theme.AppCompat">',
-    '<style name="FilePickerTheme" parent="Theme.Material3.Dark.NoActionBar">'
+    needle,
+    '<style name="FilePickerTheme" parent="Theme.Material3.Dark.NoActionBar">',
+    1
 )
-if needle not in styles:
-    raise SystemExit("File picker theme anchor not found")
+needle = '<style name="FilePickerTheme" parent="Theme.Material3.Dark.NoActionBar">'
 styles = styles.replace(
     needle,
     needle + '\n        <item name="android:windowBackground">#0B111C</item>'

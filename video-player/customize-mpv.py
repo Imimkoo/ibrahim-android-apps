@@ -36,6 +36,13 @@ gradle = re.sub(r"versionCode\s+\d+", "versionCode 4", gradle, count=1)
 gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.2.0"', gradle, count=1)
 gradle = re.sub(r"compileSdk\s*=\s*36", "compileSdk = 37", gradle, count=1)
 gradle = re.sub(r"minSdkVersion\s+23", "minSdkVersion 26", gradle, count=1)
+if browser and "useLegacyPackaging" not in gradle:
+    gradle = gradle.replace(
+        "android {",
+        "android {\n    packaging { jniLibs { useLegacyPackaging = true } }",
+        1
+    )
+
 if browser:
     deps = """    implementation 'org.mozilla.geckoview:geckoview:160.0.20261116130455'
     implementation 'org.mozilla:rhino:1.8.0'
@@ -207,8 +214,6 @@ permission_block = """    <uses-permission android:name="android.permission.READ
 """
 if "android.permission.READ_MEDIA_VIDEO" not in manifest:
     manifest = manifest.replace("<application", permission_block + "\n    <application", 1)
-if 'android:extractNativeLibs="true"' not in manifest:
-    manifest = manifest.replace("<application", '<application\n        android:extractNativeLibs="true"', 1)
 
 # The browser is the launcher; MPV remains available as an in-app library.
 main_activity = re.search(r'<activity\s+android:name="\.MainActivity"[\s\S]*?</activity>', manifest)

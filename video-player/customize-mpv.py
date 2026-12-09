@@ -201,9 +201,59 @@ manifest = read(manifest_file)
 permission_block = """    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 """
 if "android.permission.READ_MEDIA_VIDEO" not in manifest:
     manifest = manifest.replace("<application", permission_block + "\n    <application", 1)
+if 'android:extractNativeLibs="true"' not in manifest:
+    manifest = manifest.replace("<application", '<application\n        android:extractNativeLibs="true"', 1)
+
+# The browser is the launcher; MPV remains available as an in-app library.
+main_activity = re.search(r'<activity\s+android:name="\\.MainActivity"[\\s\\S]*?</activity>', manifest)
+if not main_activity:
+    raise SystemExit("Could not locate upstream MPV launcher activity")
+old_activity = main_activity.group(0)
+new_activity, removed = re.subn(
+    r'\\s*<intent-filter>\\s*<action android:name="android.intent.action.MAIN"\\s*/>[\\s\\S]*?</intent-filter>',
+    "",
+    old_activity,
+    count=1,
+)
+if removed != 1:
+    raise SystemExit("Could not safely remove the upstream MPV launcher filter")
+manifest = manifest.replace(old_activity, new_activity, 1)
+
+browser_components = """        <activity
+            android:name="com.ibrahim.browser.MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name="com.ibrahim.browser.DownloadActivity" android:exported="false" />
+        <service
+            android:name="com.ibrahim.browser.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.ibrahim.player.mpv.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+"""
+if "com.ibrahim.browser.MainActivity" not in manifest:
+    manifest = manifest.replace("</application>", browser_components + "    </application>", 1)
+manifest = manifest.replace('android:label="@string/mpv_activity"', 'android:label="إبراهيم"', 1)
 write(manifest_file, manifest)
 
 # Ensure the non-Arabic locale has Ibrahim branding too.

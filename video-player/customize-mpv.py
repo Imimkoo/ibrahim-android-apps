@@ -31,8 +31,8 @@ if "applicationId 'com.ibrahim.player.mpv'" not in gradle:
     )
     if count != 1:
         raise SystemExit("Could not set the custom application ID safely")
-gradle = re.sub(r"versionCode\s+\d+", "versionCode 1", gradle, count=1)
-gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.0.0"', gradle, count=1)
+gradle = re.sub(r"versionCode\s+\d+", "versionCode 2", gradle, count=1)
+gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.0.1"', gradle, count=1)
 write(gradle_file, gradle)
 
 manifest_file = "app/src/main/AndroidManifest.xml"
@@ -76,6 +76,12 @@ styles = read(styles_file)
 styles = styles.replace('<item name="colorPrimary">@color/primary</item>',
                         '<item name="colorPrimary">@color/primary</item>')
 needle = '<style name="FilePickerTheme" parent="Theme.AppCompat">'
+# The custom home screen uses Material 3 buttons. The upstream AppCompat-only
+# picker theme causes a runtime InflateException as soon as the launcher opens.
+styles = styles.replace(
+    '<style name="FilePickerTheme" parent="Theme.AppCompat">',
+    '<style name="FilePickerTheme" parent="Theme.Material3.Dark.NoActionBar">'
+)
 if needle not in styles:
     raise SystemExit("File picker theme anchor not found")
 styles = styles.replace(

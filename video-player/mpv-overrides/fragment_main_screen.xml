@@ -1,259 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="#0B111C"
-    android:fillViewport="true"
-    android:overScrollMode="never">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingStart="22dp"
-        android:paddingEnd="22dp"
-        android:paddingTop="28dp"
-        android:paddingBottom="22dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <ImageView
-                android:id="@+id/logo"
-                android:layout_width="70dp"
-                android:layout_height="70dp"
-                android:contentDescription="@string/mpv_activity"
-                android:src="@drawable/ibrahim_logo" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.12"
-                    android:text="IBRAHIM PLAYER"
-                    android:textColor="#8EBEFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="مشغّل الفيديو"
-                    android:textColor="#F3F6FC"
-                    android:textSize="25sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="تشغيل مرن وتحكم كامل في ملفاتك"
-                    android:textColor="#9AAAC1"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="26dp"
-            android:text="ابدأ المشاهدة"
-            android:textColor="#F3F6FC"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:layout_marginBottom="14dp"
-            android:text="افتح ملفًا أو مجلدًا أو رابط بث مباشر"
-            android:textColor="#93A2B8"
-            android:textSize="13sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="0dp"
-                android:layout_height="116dp"
-                android:layout_marginEnd="7dp"
-                android:layout_weight="1"
-                app:cardBackgroundColor="#172437"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="#2A3B53"
-                app:strokeWidth="1dp">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/filepickerBtn"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:text="@string/file_picker_old"
-                    android:textAllCaps="false"
-                    android:textColor="#F4F7FD"
-                    android:textSize="14sp"
-                    app:cornerRadius="18dp"
-                    app:icon="@drawable/ic_folder_white_48dp"
-                    app:iconGravity="top"
-                    app:iconPadding="8dp"
-                    app:iconSize="30dp"
-                    app:iconTint="#8EBEFF" />
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="0dp"
-                android:layout_height="116dp"
-                android:layout_marginStart="7dp"
-                android:layout_weight="1"
-                app:cardBackgroundColor="#172437"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="#2A3B53"
-                app:strokeWidth="1dp">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/docBtn"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:text="@string/action_open_doc_tree"
-                    android:textAllCaps="false"
-                    android:textColor="#F4F7FD"
-                    android:textSize="14sp"
-                    app:cornerRadius="18dp"
-                    app:icon="@drawable/ic_file_open_48dp"
-                    app:iconGravity="top"
-                    app:iconPadding="8dp"
-                    app:iconSize="30dp"
-                    app:iconTint="#8EBEFF" />
-            </com.google.android.material.card.MaterialCardView>
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="0dp"
-                android:layout_height="104dp"
-                android:layout_marginEnd="7dp"
-                android:layout_weight="1"
-                app:cardBackgroundColor="#172437"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="#2A3B53"
-                app:strokeWidth="1dp">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/urlBtn"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:text="@string/action_open_url"
-                    android:textAllCaps="false"
-                    android:textColor="#F4F7FD"
-                    android:textSize="14sp"
-                    app:cornerRadius="18dp"
-                    app:icon="@drawable/ic_link_48dp"
-                    app:iconGravity="top"
-                    app:iconPadding="6dp"
-                    app:iconSize="27dp"
-                    app:iconTint="#8EBEFF" />
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="0dp"
-                android:layout_height="104dp"
-                android:layout_marginStart="7dp"
-                android:layout_weight="1"
-                app:cardBackgroundColor="#172437"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="#2A3B53"
-                app:strokeWidth="1dp">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/settingsBtn"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:text="@string/action_settings"
-                    android:textAllCaps="false"
-                    android:textColor="#F4F7FD"
-                    android:textSize="14sp"
-                    app:cornerRadius="18dp"
-                    app:icon="@drawable/ic_settings_black_48dp"
-                    app:iconGravity="top"
-                    app:iconPadding="6dp"
-                    app:iconSize="27dp"
-                    app:iconTint="#8EBEFF" />
-            </com.google.android.material.card.MaterialCardView>
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="محرك تشغيل متقدم"
-            android:textColor="#F3F6FC"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:lineSpacingExtra="3dp"
-            android:text="MPV + FFmpeg  •  فك عتادي وبرمجي  •  AV1 / HEVC / H.264  •  ترجمات متعددة"
-            android:textColor="#9AAAC1"
-            android:textSize="12sp" />
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="20dp"
-            android:layout_marginBottom="8dp"
-            android:background="#26364B" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/switch1"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
-            android:text="@string/option_remember_choice"
-            android:textColor="#B8C4D6"
-            android:textSize="12sp"
-            app:showText="false" />
-
-    </LinearLayout>
-</ScrollView>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#0B111C" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="12dp" android:paddingBottom="4dp">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+<ImageView android:id="@+id/logo" android:layout_width="42dp" android:layout_height="42dp" android:contentDescription="@string/mpv_activity" android:src="@drawable/ibrahim_logo"/>
+<LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="IBRAHIM PLAYER" android:textColor="#8EBEFF" android:textSize="10sp" android:letterSpacing="0.12" android:textStyle="bold"/>
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="مكتبة الفيديو" android:textColor="#F3F6FC" android:textSize="22sp" android:textStyle="bold"/>
+</LinearLayout>
+<TextView android:id="@+id/video_count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="جارٍ الفحص" android:textColor="#9AAAC1" android:textSize="11sp"/>
+</LinearLayout>
+<com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" app:boxBackgroundColor="#172437" app:boxBackgroundMode="filled" app:boxCornerRadiusTopStart="14dp" app:boxCornerRadiusTopEnd="14dp" app:boxCornerRadiusBottomStart="14dp" app:boxCornerRadiusBottomEnd="14dp" app:boxStrokeWidth="0dp" app:hintEnabled="false">
+<com.google.android.material.textfield.TextInputEditText android:id="@+id/video_search" android:layout_width="match_parent" android:layout_height="48dp" android:hint="ابحث عن فيديو أو مجلد" android:singleLine="true" android:textColor="#F3F6FC" android:textColorHint="#8191A9" android:textSize="13sp" android:paddingTop="0dp" android:paddingBottom="0dp"/>
+</com.google.android.material.textfield.TextInputLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center_vertical" android:orientation="horizontal">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ترتيب:" android:textColor="#AAB8CC" android:textSize="12sp"/>
+<Spinner android:id="@+id/video_sort" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:layout_marginStart="8dp" android:backgroundTint="#8EBEFF"/>
+<com.google.android.material.button.MaterialButton android:id="@+id/refresh_library" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="wrap_content" android:layout_height="40dp" android:minWidth="48dp" android:text="↻" android:textSize="18sp" android:insetTop="0dp" android:insetBottom="0dp" app:cornerRadius="12dp" app:strokeColor="#34465F" android:textColor="#C7D6EA"/>
+</LinearLayout>
+<HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:scrollbars="none">
+<com.google.android.material.chip.ChipGroup android:id="@+id/video_filter_group" android:layout_width="wrap_content" android:layout_height="wrap_content" app:singleSelection="true" app:selectionRequired="true" app:chipSpacingHorizontal="6dp"/>
+</HorizontalScrollView>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+<TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="كل فيديوهاتك" android:textColor="#F3F6FC" android:textSize="15sp" android:textStyle="bold"/>
+<TextView android:id="@+id/video_library_summary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#8191A9" android:textSize="10sp"/>
+</LinearLayout>
+<TextView android:id="@+id/video_empty_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:padding="24dp" android:text="جارٍ تحميل مكتبة الفيديو..." android:textColor="#9AAAC1" android:textSize="13sp" android:visibility="gone"/>
+<androidx.recyclerview.widget.RecyclerView android:id="@+id/video_grid" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="false" android:paddingTop="8dp" android:paddingBottom="10dp" android:scrollbars="vertical"/>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="5dp" android:paddingBottom="3dp">
+<com.google.android.material.button.MaterialButton android:id="@+id/filepickerBtn" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:text="@string/file_picker_old" android:textAllCaps="false" android:textSize="11sp" android:insetTop="0dp" android:insetBottom="0dp" app:cornerRadius="12dp" app:strokeColor="#34465F"/>
+<com.google.android.material.button.MaterialButton android:id="@+id/docBtn" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:layout_marginStart="6dp" android:text="@string/action_open_doc_tree" android:textAllCaps="false" android:textSize="11sp" android:insetTop="0dp" android:insetBottom="0dp" app:cornerRadius="12dp" app:strokeColor="#34465F"/>
+<com.google.android.material.button.MaterialButton android:id="@+id/urlBtn" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:layout_marginStart="6dp" android:text="@string/action_open_url" android:textAllCaps="false" android:textSize="11sp" android:insetTop="0dp" android:insetBottom="0dp" app:cornerRadius="12dp" app:strokeColor="#34465F"/>
+<com.google.android.material.button.MaterialButton android:id="@+id/settingsBtn" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="wrap_content" android:layout_height="42dp" android:layout_marginStart="6dp" android:minWidth="48dp" android:text="⚙" android:textSize="16sp" android:insetTop="0dp" android:insetBottom="0dp" app:cornerRadius="12dp" app:strokeColor="#34465F"/>
+</LinearLayout></LinearLayout>

@@ -76,6 +76,10 @@ fragment = fragment.replace(
     "        ibrahimLibrary = IbrahimLibrary(this, binding.root)\n        ibrahimLibrary.start()\n        onConfigurationChanged(view.resources.configuration)"
 )
 fragment = fragment.replace(
+    "    override fun onResume()",
+    "    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {\n        super.onRequestPermissionsResult(requestCode, permissions, grantResults)\n        if (requestCode == 4173 && ::ibrahimLibrary.isInitialized) ibrahimLibrary.onPermissionResult()\n    }\n\n    override fun onResume()"
+)
+fragment = fragment.replace(
     "    override fun onResume() {\n        super.onResume()",
     "    override fun onResume() {\n        super.onResume()\n        if (::ibrahimLibrary.isInitialized) ibrahimLibrary.onResume()"
 )

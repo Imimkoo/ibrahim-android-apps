@@ -23,6 +23,13 @@ def write(rel, data):
 # while assigning Ibrahim Player its own Android installation identity.
 gradle_file = "app/build.gradle"
 gradle = read(gradle_file)
+# The upstream project only consumes prebuilt JNI libraries in this workflow;
+# no NDK toolchain is required to package them into the APK.
+gradle = gradle.replace(
+    "        ndkVersion = props.getProperty('ndkVersion', '')\\n        ndkPath = props.getProperty('ndkRoot', '')",
+    "        if (props.getProperty('ndkVersion')) ndkVersion = props.getProperty('ndkVersion')\\n        if (props.getProperty('ndkRoot')) ndkPath = props.getProperty('ndkRoot')"
+)
+write(gradle_file, gradle)
 if "applicationId 'com.ibrahim.player.mpv'" not in gradle:
     gradle, count = re.subn(
         r"(defaultConfig\s*\{)",

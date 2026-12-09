@@ -149,6 +149,6 @@ write(pref_ui_file, pref_ui)
 # Build-time assertions: fail loudly if upstream changes invalidate the patch.
 assert "com.ibrahim.player.mpv" in read(gradle_file)
 assert '@drawable/ibrahim_launcher' in read(manifest_file)
-assert 'مشغّل الفيديو' in read("app/src/main/res/layout/fragment_main_screen.xml")
+assert 'video_grid' in read("app/src/main/res/layout/fragment_main_screen.xml")
 assert (root / "app/src/main/jniLibs/arm64-v8a").is_dir()
 print("Ibrahim Player branding and home-screen customization applied.")

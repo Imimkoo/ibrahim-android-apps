@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
 }
 
-val geckoVersion = "161.0.20261130185826"
+val geckoVersion = "158.0.20261021001945"
 
 android {
     namespace = "com.ibrahim.youtube.av1"
@@ -12,8 +12,8 @@ android {
         applicationId = "com.ibrahim.youtube.av1"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
     }
 
     flavorDimensions += "abi"

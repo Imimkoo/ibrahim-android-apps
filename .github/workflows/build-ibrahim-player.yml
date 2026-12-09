@@ -244,9 +244,30 @@ jobs:
               echo "Damaged-file smoke test failed: no playable video frame rendered"
               exit 1
             fi
+            if ! ffmpeg -hide_banner -encoders 2>/dev/null | grep -q "libaom-av1"; then
+              echo "AV1 software-decoder test cannot run: libaom-av1 encoder is unavailable on the runner."
+              exit 1
+            fi
+            ffmpeg -hide_banner -loglevel error \
+              -f lavfi -i "color=c=0x18B56B:s=320x180:r=24:d=6" \
+              -c:v libaom-av1 -cpu-used 8 -crf 45 -b:v 0 -pix_fmt yuv420p \
+              "$RUNNER_TEMP/ibrahim-av1.mkv"
+            adb push "$RUNNER_TEMP/ibrahim-av1.mkv" /data/local/tmp/ibrahim-av1.mkv
+            adb shell run-as "$PACKAGE" cp /data/local/tmp/ibrahim-av1.mkv files/ibrahim-av1.mkv
+            adb shell am force-stop "$PACKAGE"
+            adb shell am start -W -n "$PLAYER" --es filepath "/data/user/0/$PACKAGE/files/ibrahim-av1.mkv"
+            sleep 6
+            adb exec-out screencap -p > "$RUNNER_TEMP/ibrahim-av1.png"
+            PIXEL="$(ffmpeg -hide_banner -loglevel error -i "$RUNNER_TEMP/ibrahim-av1.png" -vf "crop=1:1:iw/2:ih/2" -frames:v 1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1)"
+            read -r R G B <<< "$PIXEL"
+            echo "AV1 MPV center pixel: $R $G $B"
+            if [ "$G" -lt 70 ] || [ "$G" -lt "$((R + 20))" ] || [ "$G" -lt "$((B + 20))" ]; then
+              echo "AV1 smoke test failed: dav1d/software decode did not render a video frame"
+              exit 1
+            fi
             adb logcat -d -s mpv > "$RUNNER_TEMP/ibrahim-mpv-test.log"
             grep -q "attaching surface" "$RUNNER_TEMP/ibrahim-mpv-test.log"
-            echo "Passed: unified browser launch, MPV library launch, normal MP4 playback and truncated MP4 playback."
+            echo "Passed: unified browser launch, MPV library launch, normal MP4, truncated MP4 and AV1 software playback."
 
       - name: Finalize fixed startup APK release after build integrity checks
         env:

@@ -88,6 +88,86 @@ library_destination = root / "app/src/main/java/is/xyz/mpv/IbrahimLibrary.kt"
 library_destination.parent.mkdir(parents=True, exist_ok=True)
 shutil.copy2(library_source, library_destination)
 
+# Embed the existing GeckoView browser and its unified download queue in this
+# same APK; keep its original package so the standalone browser code stays intact.
+if browser is None or not browser.is_dir():
+    raise SystemExit("The Ibrahim Browser source checkout is required for the unified APK")
+browser_java = browser / "app/src/main/java/com/ibrahim/browser"
+browser_destination = root / "app/src/main/java/com/ibrahim/browser"
+browser_files = (
+    "MainActivity.kt",
+    "BrowserScriptApi.kt",
+    "BrowserScriptManager.kt",
+    "DownloadActivity.kt",
+    "DownloadService.kt",
+    "DownloadStore.kt",
+)
+for filename in browser_files:
+    source = browser_java / filename
+    if not source.is_file():
+        raise SystemExit(f"Missing browser source file: {source}")
+    browser_destination.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, browser_destination / filename)
+
+assets_source = browser / "app/src/main/assets/ibrahim_extension"
+assets_destination = root / "app/src/main/assets/ibrahim_extension"
+if not assets_source.is_dir():
+    raise SystemExit("Ibrahim Browser extension assets are missing")
+shutil.copytree(assets_source, assets_destination, dirs_exist_ok=True)
+
+file_paths_source = browser / "app/src/main/res/xml/file_paths.xml"
+if not file_paths_source.is_file():
+    raise SystemExit("Browser FileProvider paths resource is missing")
+file_paths_destination = root / "app/src/main/res/xml/file_paths.xml"
+file_paths_destination.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(file_paths_source, file_paths_destination)
+
+# Add the MPV library as a first-class destination in the browser's own menu.
+browser_main_file = "app/src/main/java/com/ibrahim/browser/MainActivity.kt"
+browser_main = read(browser_main_file)
+old_menu = """        val options = arrayOf("تبويب جديد", "المفضلة", "السجل", "مدير التنزيلات", "تنزيل فيديو من الصفحة الحالية", "إضافة الصفحة للمفضلة", "إدارة السكربتات", "إعادة تحميل الصفحة")
+        AlertDialog.Builder(this).setTitle("إبراهيم").setItems(options) { _, which ->
+            when (which) {
+                0 -> openTab("https://www.google.com")
+                1 -> showSavedPages("bookmarks", "المفضلة")
+                2 -> showSavedPages("history", "السجل")
+                3 -> showDownloads()
+                4 -> {
+                    val url = activeTab()?.url.orEmpty()
+                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                        DownloadService.enqueueYtDlp(this, url, "best")
+                        showMessage("أُضيف الفيديو إلى قائمة التنزيلات")
+                    } else showMessage("افتح صفحة الفيديو أولاً")
+                }
+                5 -> addBookmark()
+                6 -> scriptManager.showManager(this)
+                7 -> activeTab()?.session?.reload()
+            }
+        }.show()"""
+new_menu = """        val options = arrayOf("تبويب جديد", "المفضلة", "السجل", "مدير التنزيلات", "تنزيل فيديو من الصفحة الحالية", "مكتبة الفيديو والمشغل", "إضافة الصفحة للمفضلة", "إدارة السكربتات", "إعادة تحميل الصفحة")
+        AlertDialog.Builder(this).setTitle("إبراهيم").setItems(options) { _, which ->
+            when (which) {
+                0 -> openTab("https://www.google.com")
+                1 -> showSavedPages("bookmarks", "المفضلة")
+                2 -> showSavedPages("history", "السجل")
+                3 -> showDownloads()
+                4 -> {
+                    val url = activeTab()?.url.orEmpty()
+                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                        DownloadService.enqueueYtDlp(this, url, "best")
+                        showMessage("أُضيف الفيديو إلى قائمة التنزيلات")
+                    } else showMessage("افتح صفحة الفيديو أولاً")
+                }
+                5 -> startActivity(Intent().setClassName(this, "is.xyz.mpv.MainActivity"))
+                6 -> addBookmark()
+                7 -> scriptManager.showManager(this)
+                8 -> activeTab()?.session?.reload()
+            }
+        }.show()"""
+if old_menu not in browser_main:
+    raise SystemExit("Could not locate browser menu to connect the MPV library")
+write(browser_main_file, browser_main.replace(old_menu, new_menu, 1))
+
 fragment_file = "app/src/main/java/is/xyz/mpv/MainScreenFragment.kt"
 fragment = read(fragment_file)
 fragment = fragment.replace(

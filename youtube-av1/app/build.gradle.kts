@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
 }
 
-val geckoVersion = "158.0.20261021001945"
+val geckoVersion = "156.0.20260921121718"
 
 android {
     namespace = "com.ibrahim.youtube.av1"

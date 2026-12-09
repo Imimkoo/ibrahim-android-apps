@@ -32,8 +32,6 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y ffmpeg
           fi
-          python3 -m venv "$RUNNER_TEMP/ibrahim-test-venv"
-          "$RUNNER_TEMP/ibrahim-test-venv/bin/pip" install --disable-pip-version-check pillow
           command -v unzip >/dev/null 2>&1
 
       - name: Install Android build and emulator packages
@@ -224,15 +222,13 @@ jobs:
             adb shell am start -W -n "$PLAYER" --es filepath "/data/user/0/$PACKAGE/files/ibrahim-smoke.mp4"
             sleep 5
             adb exec-out screencap -p > "$RUNNER_TEMP/ibrahim-normal.png"
-            "$RUNNER_TEMP/ibrahim-test-venv/bin/python" - "$RUNNER_TEMP/ibrahim-normal.png" <<'PY'
-            from PIL import Image
-            import sys
-            im = Image.open(sys.argv[1]).convert("RGB")
-            r, g, b = im.getpixel((im.width // 2, im.height // 2))
-            print(f"Normal MP4 center pixel: {(r, g, b)}")
-            if g < 70 or g < r + 20 or g < b + 20:
-                raise SystemExit("MPV smoke test failed: video frame was not rendered")
-            PY
+            PIXEL="$(ffmpeg -hide_banner -loglevel error -i "$RUNNER_TEMP/ibrahim-normal.png" -vf "crop=1:1:iw/2:ih/2" -frames:v 1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1)"
+            read -r R G B <<< "$PIXEL"
+            echo "Normal MP4 center pixel: $R $G $B"
+            if [ "$G" -lt 70 ] || [ "$G" -lt "$((R + 20))" ] || [ "$G" -lt "$((B + 20))" ]; then
+              echo "MPV smoke test failed: video frame was not rendered"
+              exit 1
+            fi
             SIZE="$(stat -c%s "$RUNNER_TEMP/ibrahim-smoke.mp4")"
             head -c "$((SIZE * 82 / 100))" "$RUNNER_TEMP/ibrahim-smoke.mp4" > "$RUNNER_TEMP/ibrahim-damaged.mp4"
             adb push "$RUNNER_TEMP/ibrahim-damaged.mp4" /data/local/tmp/ibrahim-damaged.mp4
@@ -241,15 +237,13 @@ jobs:
             adb shell am start -W -n "$PLAYER" --es filepath "/data/user/0/$PACKAGE/files/ibrahim-damaged.mp4"
             sleep 5
             adb exec-out screencap -p > "$RUNNER_TEMP/ibrahim-damaged.png"
-            "$RUNNER_TEMP/ibrahim-test-venv/bin/python" - "$RUNNER_TEMP/ibrahim-damaged.png" <<'PY'
-            from PIL import Image
-            import sys
-            im = Image.open(sys.argv[1]).convert("RGB")
-            r, g, b = im.getpixel((im.width // 2, im.height // 2))
-            print(f"Truncated MP4 center pixel: {(r, g, b)}")
-            if g < 70 or g < r + 20 or g < b + 20:
-                raise SystemExit("Damaged-file smoke test failed: no playable video frame rendered")
-            PY
+            PIXEL="$(ffmpeg -hide_banner -loglevel error -i "$RUNNER_TEMP/ibrahim-damaged.png" -vf "crop=1:1:iw/2:ih/2" -frames:v 1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1)"
+            read -r R G B <<< "$PIXEL"
+            echo "Truncated MP4 center pixel: $R $G $B"
+            if [ "$G" -lt 70 ] || [ "$G" -lt "$((R + 20))" ] || [ "$G" -lt "$((B + 20))" ]; then
+              echo "Damaged-file smoke test failed: no playable video frame rendered"
+              exit 1
+            fi
             adb logcat -d -s mpv > "$RUNNER_TEMP/ibrahim-mpv-test.log"
             grep -q "attaching surface" "$RUNNER_TEMP/ibrahim-mpv-test.log"
             echo "Passed: unified browser launch, MPV library launch, normal MP4 playback and truncated MP4 playback."

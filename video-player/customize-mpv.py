@@ -75,6 +75,12 @@ fragment = fragment.replace(
     "        onConfigurationChanged(view.resources.configuration)",
     "        ibrahimLibrary = IbrahimLibrary(this, binding.root)\n        ibrahimLibrary.start()\n        onConfigurationChanged(view.resources.configuration)"
 )
+# The upstream optional "remember last source" switch is removed from the
+# simplified Ibrahim home screen. Persist the last source automatically.
+fragment = fragment.replace(
+    "        if (!binding.switch1.isChecked)\\n            return\\n        binding.switch1.isChecked = false\\n",
+    ""
+)
 fragment = fragment.replace(
     "    override fun onResume()",
     "    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {\n        super.onRequestPermissionsResult(requestCode, permissions, grantResults)\n        if (requestCode == 4173 && ::ibrahimLibrary.isInitialized) ibrahimLibrary.onPermissionResult()\n    }\n\n    override fun onResume()"

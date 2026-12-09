@@ -28,8 +28,13 @@ jobs:
       - name: Install test utilities
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg python3-pil unzip
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 -m venv "$RUNNER_TEMP/ibrahim-test-venv"
+          "$RUNNER_TEMP/ibrahim-test-venv/bin/pip" install --disable-pip-version-check pillow
+          command -v unzip >/dev/null 2>&1
 
       - name: Install Android build and emulator packages
         shell: bash

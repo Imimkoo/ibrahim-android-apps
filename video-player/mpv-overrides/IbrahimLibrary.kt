@@ -77,7 +77,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
             chipBackgroundColor = android.content.res.ColorStateList.valueOf(Color.rgb(29, 48, 72))
             chipStrokeColor = android.content.res.ColorStateList.valueOf(Color.rgb(52, 70, 95))
             chipStrokeWidth = dp(1).toFloat(); textSize = 11f
-            setOnClickListener { activeFilters.clear(); applyFilters() }
+            setOnClickListener { activeFilters.clear(); persistFilters(); applyFilters() }
         }
         filters.addView(chip)
     }

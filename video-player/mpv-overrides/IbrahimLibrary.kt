@@ -31,7 +31,7 @@ import com.google.android.material.chip.ChipGroup
 import java.util.Locale
 import java.util.concurrent.Executors
 
-private data class IbrahimVideo(val uri: Uri, val title: String, val duration: Long, val size: Long, val folder: String, val added: Long)
+private data class IbrahimVideo(val uri: Uri, val title: String, val duration: Long, val size: Long, val folder: String, val added: Long, val width: Int, val height: Int, val mime: String)
 
 class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
     private val context get() = fragment.requireContext()
@@ -51,6 +51,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
     private val thumbPool = Executors.newFixedThreadPool(2)
     fun start() {
         favorites.addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet())
+        activeFilters.addAll(prefs.getStringSet("smart_filters", emptySet())?.mapNotNull { it.toIntOrNull() } ?: emptySet())
         grid.layoutManager = GridLayoutManager(context, 2)
         grid.adapter = adapter
         grid.setHasFixedSize(true)
@@ -94,16 +95,20 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
     }
 
     private fun showSmartFilters() {
-        val labels = arrayOf("المفضلة فقط", "أكبر من 500 ميجابايت", "أقل من 100 ميجابايت", "أطول من 30 دقيقة", "أقصر من 5 دقائق")
+        val labels = arrayOf("المفضلة فقط", "أكبر من 500 ميجابايت", "أقل من 100 ميجابايت", "أطول من 30 دقيقة", "أقصر من 5 دقائق", "دقة 720p فأعلى", "دقة 1080p فأعلى", "دقة 4K")
         val checked = BooleanArray(labels.size) { activeFilters.contains(it) }
         AlertDialog.Builder(context).setTitle("التصفية الذكية")
             .setMultiChoiceItems(labels, checked) { _, which, selected ->
                 if (selected) activeFilters.add(which) else activeFilters.remove(which)
             }
-            .setNeutralButton("مسح الكل") { _, _ -> activeFilters.clear(); applyFilters() }
+            .setNeutralButton("مسح الكل") { _, _ -> activeFilters.clear(); persistFilters(); applyFilters() }
             .setNegativeButton("إلغاء", null)
-            .setPositiveButton("تطبيق") { _, _ -> applyFilters() }
+            .setPositiveButton("تطبيق") { _, _ -> persistFilters(); applyFilters() }
             .show()
+    }
+
+    private fun persistFilters() {
+        prefs.edit().putStringSet("smart_filters", activeFilters.map { it.toString() }.toSet()).apply()
     }
 
     private fun requestPermission() {
@@ -130,7 +135,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
         Thread {
             val found = mutableListOf<IbrahimVideo>()
             val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            val cols = if (Build.VERSION.SDK_INT >= 29) arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED, MediaStore.Video.Media.RELATIVE_PATH) else arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED)
+            val cols = if (Build.VERSION.SDK_INT >= 29) arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED, MediaStore.Video.Media.RELATIVE_PATH, MediaStore.Video.Media.WIDTH, MediaStore.Video.Media.HEIGHT, MediaStore.Video.Media.MIME_TYPE) else arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED, MediaStore.Video.Media.MIME_TYPE)
             try {
                 context.contentResolver.query(collection, cols, null, null, null)?.use { c: Cursor ->
                     val id = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
@@ -139,9 +144,12 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
                     val size = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
                     val date = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
                     val folder = if (Build.VERSION.SDK_INT >= 29) c.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH) else -1
+                    val width = if (Build.VERSION.SDK_INT >= 29) c.getColumnIndex(MediaStore.Video.Media.WIDTH) else -1
+                    val height = if (Build.VERSION.SDK_INT >= 29) c.getColumnIndex(MediaStore.Video.Media.HEIGHT) else -1
+                    val mime = c.getColumnIndex(MediaStore.Video.Media.MIME_TYPE)
                     while (c.moveToNext()) {
                         val mediaId = c.getLong(id)
-                        found.add(IbrahimVideo(Uri.withAppendedPath(collection, mediaId.toString()), c.getString(name) ?: "فيديو بدون اسم", c.getLong(duration), c.getLong(size), if (folder >= 0) c.getString(folder).orEmpty() else "", c.getLong(date)))
+                        found.add(IbrahimVideo(Uri.withAppendedPath(collection, mediaId.toString()), c.getString(name) ?: "فيديو بدون اسم", c.getLong(duration), c.getLong(size), if (folder >= 0) c.getString(folder).orEmpty() else "", c.getLong(date), if (width >= 0) c.getInt(width) else 0, if (height >= 0) c.getInt(height) else 0, if (mime >= 0) c.getString(mime).orEmpty() else ""))
                     }
                 }
             } catch (_: Exception) { }
@@ -158,7 +166,10 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
                 (1 !in activeFilters || v.size >= 500L * 1024 * 1024) &&
                 (2 !in activeFilters || v.size <= 100L * 1024 * 1024) &&
                 (3 !in activeFilters || v.duration >= 30L * 60 * 1000) &&
-                (4 !in activeFilters || v.duration in 1L..(5L * 60 * 1000))
+                (4 !in activeFilters || v.duration in 1L..(5L * 60 * 1000)) &&
+                (5 !in activeFilters || maxOf(v.width, v.height) >= 720) &&
+                (6 !in activeFilters || maxOf(v.width, v.height) >= 1080) &&
+                (7 !in activeFilters || maxOf(v.width, v.height) >= 2160)
             textMatch && filterMatch
         }.let { list -> when (sortMode) {
             1 -> list.sortedBy { it.added }
@@ -219,7 +230,9 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
         }
         override fun onBindViewHolder(h: Holder, pos: Int) {
             val v = items[pos]; h.title.text = v.title; h.duration.text = duration(v.duration)
-            h.meta.text = android.text.format.Formatter.formatFileSize(context, v.size) + if (favorites.contains(v.uri.toString())) "  ★" else ""
+            val resolution = if (v.width > 0 && v.height > 0) " • ${v.width}×${v.height}" else ""
+            val format = v.mime.substringAfter("/", "").takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT)?.let { " • $it" } ?: ""
+            h.meta.text = android.text.format.Formatter.formatFileSize(context, v.size) + resolution + format + if (favorites.contains(v.uri.toString())) "  ★" else ""
             h.itemView.setOnClickListener { open(v) }; h.itemView.setOnLongClickListener { favorite(v); true }
             h.image.tag = v.uri.toString(); h.image.setImageDrawable(null)
             thumbPool.execute {

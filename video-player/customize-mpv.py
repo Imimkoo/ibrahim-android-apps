@@ -55,6 +55,7 @@ for source, destination in [
     ("colors.xml", "app/src/main/res/values/colors.xml"),
     ("strings-ar.xml", "app/src/main/res/values-ar/strings.xml"),
     ("arrays-ar.xml", "app/src/main/res/values-ar/arrays.xml"),
+    ("arrays-ar.xml", "app/src/main/res/values-ar/arrays.xml"),
 ]:
     destination_path = root / destination
     destination_path.parent.mkdir(parents=True, exist_ok=True)
@@ -170,7 +171,7 @@ mpv_activity = read(mpv_activity_file)
 if "private fun toggleIbrahimDiagnostics()" not in mpv_activity:
     mpv_activity = mpv_activity.replace(
         "            topMenuBtn.setOnClickListener { openTopMenu() }",
-        "            topMenuBtn.setOnClickListener { openTopMenu() }\\n            diagnosticsBtn.setOnClickListener { toggleIbrahimDiagnostics() }"
+        "            topMenuBtn.setOnClickListener { openTopMenu() }" + chr(10) + "            diagnosticsBtn.setOnClickListener { toggleIbrahimDiagnostics() }"
     )
     marker = "    private fun updateStats() {"
     diagnostics_code = '''

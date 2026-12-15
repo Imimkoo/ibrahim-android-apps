@@ -20,6 +20,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
@@ -44,7 +45,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
     private val summary = root.findViewById<TextView>(R.id.video_library_summary)
     private val empty = root.findViewById<TextView>(R.id.video_empty_state)
     private val filters = root.findViewById<ChipGroup>(R.id.video_filter_group)
-    private var filterMode = 0
+    private val activeFilters = mutableSetOf<Int>()
     private var sortMode = 0
     private val adapter = VideoGridAdapter()
     private val thumbPool = Executors.newFixedThreadPool(2)
@@ -54,7 +55,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
         grid.adapter = adapter
         grid.setHasFixedSize(true)
         grid.itemAnimator = null
-        sort.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, listOf("الأحدث أولًا", "الأكبر مساحة", "الأطول مدة", "الاسم: أ - ي", "الأقدم أولًا"))
+        sort.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, listOf("الأحدث أولًا", "الأقدم أولًا", "الأكبر مساحة", "الأقل مساحة", "الأطول مدة", "الأقصر مدة", "الاسم: أ - ي", "الاسم: ي - أ"))
         sort.setSelection(0)
         sort.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
@@ -62,7 +63,7 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
         }
         search.doAfterTextChanged { applyFilters() }
         filters.removeAllViews()
-        addFilter("الكل", 0, true); addFilter("المفضلة", 1); addFilter("أكبر من 500 MB", 2); addFilter("أطول من 30 دقيقة", 3)
+        addFilter("الكل", 0, true); addSmartFilterChip()
         root.findViewById<View>(R.id.refresh_library).setOnClickListener { loadVideos() }
         showEmpty("جارٍ فحص ملفات الفيديو على الجهاز...")
         if (hasPermission()) loadVideos() else requestPermission()
@@ -75,9 +76,34 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
             chipBackgroundColor = android.content.res.ColorStateList.valueOf(Color.rgb(29, 48, 72))
             chipStrokeColor = android.content.res.ColorStateList.valueOf(Color.rgb(52, 70, 95))
             chipStrokeWidth = dp(1).toFloat(); textSize = 11f
-            setOnClickListener { filterMode = mode; applyFilters() }
+            setOnClickListener { activeFilters.clear(); applyFilters() }
         }
         filters.addView(chip)
+    }
+
+    private fun addSmartFilterChip() {
+        val chip = Chip(context).apply {
+            text = "تصفية ذكية"; isCheckable = false
+            setTextColor(Color.WHITE)
+            chipBackgroundColor = android.content.res.ColorStateList.valueOf(Color.rgb(29, 48, 72))
+            chipStrokeColor = android.content.res.ColorStateList.valueOf(Color.rgb(52, 70, 95))
+            chipStrokeWidth = dp(1).toFloat()
+            setOnClickListener { showSmartFilters() }
+        }
+        filters.addView(chip)
+    }
+
+    private fun showSmartFilters() {
+        val labels = arrayOf("المفضلة فقط", "أكبر من 500 ميجابايت", "أقل من 100 ميجابايت", "أطول من 30 دقيقة", "أقصر من 5 دقائق")
+        val checked = BooleanArray(labels.size) { activeFilters.contains(it) }
+        AlertDialog.Builder(context).setTitle("التصفية الذكية")
+            .setMultiChoiceItems(labels, checked) { _, which, selected ->
+                if (selected) activeFilters.add(which) else activeFilters.remove(which)
+            }
+            .setNeutralButton("مسح الكل") { _, _ -> activeFilters.clear(); applyFilters() }
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("تطبيق") { _, _ -> applyFilters() }
+            .show()
     }
 
     private fun requestPermission() {
@@ -128,9 +154,22 @@ class IbrahimLibrary(private val fragment: Fragment, private val root: View) {
         val q = search.text?.toString()?.trim()?.lowercase(Locale.getDefault()).orEmpty()
         val result = all.filter { v ->
             val textMatch = q.isBlank() || v.title.lowercase(Locale.getDefault()).contains(q) || v.folder.lowercase(Locale.getDefault()).contains(q)
-            val filterMatch = when (filterMode) { 1 -> favorites.contains(v.uri.toString()); 2 -> v.size >= 500L * 1024 * 1024; 3 -> v.duration >= 30L * 60 * 1000; else -> true }
+            val filterMatch = (0 !in activeFilters || favorites.contains(v.uri.toString())) &&
+                (1 !in activeFilters || v.size >= 500L * 1024 * 1024) &&
+                (2 !in activeFilters || v.size <= 100L * 1024 * 1024) &&
+                (3 !in activeFilters || v.duration >= 30L * 60 * 1000) &&
+                (4 !in activeFilters || v.duration in 1L..(5L * 60 * 1000))
             textMatch && filterMatch
-        }.let { list -> when (sortMode) { 1 -> list.sortedByDescending { it.size }; 2 -> list.sortedByDescending { it.duration }; 3 -> list.sortedBy { it.title.lowercase(Locale.getDefault()) }; 4 -> list.sortedBy { it.added }; else -> list.sortedByDescending { it.added } } }
+        }.let { list -> when (sortMode) {
+            1 -> list.sortedBy { it.added }
+            2 -> list.sortedByDescending { it.size }
+            3 -> list.sortedBy { it.size }
+            4 -> list.sortedByDescending { it.duration }
+            5 -> list.sortedBy { it.duration }
+            6 -> list.sortedBy { it.title.lowercase(Locale.getDefault()) }
+            7 -> list.sortedByDescending { it.title.lowercase(Locale.getDefault()) }
+            else -> list.sortedByDescending { it.added }
+        } }
         adapter.submit(result)
         count.text = "${all.size} فيديو"
         summary.text = "${result.size} ظاهر • ${android.text.format.Formatter.formatFileSize(context, result.sumOf { it.size })}"

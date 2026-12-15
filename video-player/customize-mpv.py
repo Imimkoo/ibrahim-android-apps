@@ -31,8 +31,8 @@ if "applicationId 'com.ibrahim.player.mpv'" not in gradle:
     )
     if count != 1:
         raise SystemExit("Could not set the custom application ID safely")
-gradle = re.sub(r"versionCode\s+\d+", "versionCode 3", gradle, count=1)
-gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.1.0"', gradle, count=1)
+gradle = re.sub(r"versionCode\s+\d+", "versionCode 4", gradle, count=1)
+gradle = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.2.0"', gradle, count=1)
 write(gradle_file, gradle)
 
 manifest_file = "app/src/main/AndroidManifest.xml"

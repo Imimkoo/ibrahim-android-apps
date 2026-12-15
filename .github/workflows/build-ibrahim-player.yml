@@ -151,6 +151,7 @@ jobs:
             "$RUNNER_TEMP/ibrahim-player/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ibrahim Player 1.2.0 — Unified Video Library — Build ${GITHUB_RUN_NUMBER}" \
+            --prerelease \
             --notes "Unified Arabic video library home: searchable thumbnail grid, sorting by newest/largest/longest/name, favorites and large/long-video filters. Existing MPV playback engine and features are retained."
 
       - name: Free disk space for the Android emulator
@@ -176,9 +177,8 @@ jobs:
 
       - name: Run real-video playback tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
-        continue-on-error: true
         env:
-          ANDROID_I_WANT_TCG: "yes"
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis

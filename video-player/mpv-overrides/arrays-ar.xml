@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<string-array name="aspect_ratio_names"><item>الأصلية</item><item>ملء تدريجي</item><item>16:9</item><item>16:10</item><item>4:3</item><item>2.35:1</item></string-array>
+<string-array name="background_play_entries"><item>أبدًا</item><item>ملفات الصوت فقط</item><item>دائمًا (بما فيها الفيديو)</item></string-array>
+<string-array name="auto_rotation_entries"><item>تلقائي</item><item>أفقي افتراضي</item><item>رأسي افتراضي</item><item>حسب الجهاز</item></string-array>
+<string-array name="deband_entries"><item>إيقاف</item><item>المعالج</item><item>معالج الرسوميات</item></string-array>
+<string-array name="stats_entries"><item>إيقاف</item><item>عداد الإطارات</item><item>إحصاءات عامة</item><item>أزمنة المعالجة</item><item>التخزين المؤقت</item></string-array>
+<string-array name="gestures_entries"><item>بدون</item><item>تقديم وتأخير</item><item>الصوت</item><item>السطوع</item></string-array>
+<string-array name="tap_gestures_entries"><item>بدون</item><item>تقديم وتأخير</item><item>تشغيل/إيقاف مؤقت</item><item>مخصص</item></string-array>
+</resources>

@@ -54,6 +54,7 @@ for source, destination in [
     ("ibrahim_player_chip.xml", "app/src/main/res/drawable/ibrahim_player_chip.xml"),
     ("colors.xml", "app/src/main/res/values/colors.xml"),
     ("strings-ar.xml", "app/src/main/res/values-ar/strings.xml"),
+    ("arrays-ar.xml", "app/src/main/res/values-ar/arrays.xml"),
 ]:
     destination_path = root / destination
     destination_path.parent.mkdir(parents=True, exist_ok=True)
@@ -162,3 +163,90 @@ if missing_ids:
     raise SystemExit("Ibrahim library layout is missing required view IDs: " + ", ".join(missing_ids))
 assert (root / "app/src/main/jniLibs/arm64-v8a").is_dir()
 print("Ibrahim Player branding and home-screen customization applied.")
+
+# Add a live diagnostics panel that reads properties from the running MPV engine.
+mpv_activity_file = "app/src/main/java/is/xyz/mpv/MPVActivity.kt"
+mpv_activity = read(mpv_activity_file)
+if "private fun toggleIbrahimDiagnostics()" not in mpv_activity:
+    mpv_activity = mpv_activity.replace(
+        "            topMenuBtn.setOnClickListener { openTopMenu() }",
+        "            topMenuBtn.setOnClickListener { openTopMenu() }\\n            diagnosticsBtn.setOnClickListener { toggleIbrahimDiagnostics() }"
+    )
+    marker = "    private fun updateStats() {"
+    diagnostics_code = '''
+    private var ibrahimCpuLastMs = 0L
+    private var ibrahimWallLastMs = 0L
+    private val ibrahimDiagnosticsTick = object : Runnable {
+        override fun run() {
+            if (binding.diagnosticsPanel.visibility != View.VISIBLE) return
+            updateIbrahimDiagnostics()
+            eventUiHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun toggleIbrahimDiagnostics() {
+        val panel = binding.diagnosticsPanel
+        if (panel.visibility == View.VISIBLE) {
+            panel.visibility = View.GONE
+            eventUiHandler.removeCallbacks(ibrahimDiagnosticsTick)
+        } else {
+            panel.visibility = View.VISIBLE
+            ibrahimCpuLastMs = android.os.Process.getElapsedCpuTime()
+            ibrahimWallLastMs = android.os.SystemClock.elapsedRealtime()
+            updateIbrahimDiagnostics()
+            eventUiHandler.postDelayed(ibrahimDiagnosticsTick, 1000L)
+        }
+    }
+
+    private fun updateIbrahimDiagnostics() {
+        if (isFinishing) return
+        val codec = MPVLib.getPropertyString("video-codec")
+            ?: MPVLib.getPropertyString("video-codec-name") ?: "غير متاح"
+        val hwdec = MPVLib.getPropertyString("hwdec-current")
+        val decodePath = when {
+            hwdec.isNullOrBlank() -> "غير متاح"
+            hwdec == "no" -> "برمجي"
+            else -> "عتادي: " + hwdec
+        }
+        val decoderName = MPVLib.getPropertyString("current-tracks/video/decoder-desc")
+            ?: MPVLib.getPropertyString("video-decoder") ?: "غير متاح من المحرك"
+        val fps = MPVLib.getPropertyDouble("estimated-vf-fps")
+            ?: player.estimatedVfFps.takeIf { it > 0 }?.toDouble()
+        val drops = MPVLib.getPropertyInt("decoder-frame-drop-count")
+            ?: MPVLib.getPropertyInt("frame-drop-count")
+        val w = MPVLib.getPropertyInt("video-params/w")
+        val h = MPVLib.getPropertyInt("video-params/h")
+        val speed = MPVLib.getPropertyDouble("speed") ?: 1.0
+        val cpuNow = android.os.Process.getElapsedCpuTime()
+        val wallNow = android.os.SystemClock.elapsedRealtime()
+        val wallDelta = (wallNow - ibrahimWallLastMs).coerceAtLeast(1L)
+        val cpuDelta = (cpuNow - ibrahimCpuLastMs).coerceAtLeast(0L)
+        val cpuPct = (cpuDelta.toDouble() / wallDelta.toDouble() /
+            Runtime.getRuntime().availableProcessors() * 100.0).coerceIn(0.0, 100.0)
+        ibrahimCpuLastMs = cpuNow
+        ibrahimWallLastMs = wallNow
+        val ramMb = android.os.Debug.getPss() / 1024
+        val resolution = if (w != null && h != null) w.toString() + "×" + h else "غير متاح"
+        val fpsText = fps?.let { String.format(java.util.Locale.US, "%.2f إطار/ث", it) } ?: "غير متاح"
+        val dropText = drops?.toString() ?: "غير متاح"
+        binding.diagnosticsPanel.text = "تشخيص التشغيل المباشر\\n" +
+            "الترميز: " + codec + "\\n" +
+            "مسار الفك: " + decodePath + "\\n" +
+            "اسم المفكك: " + decoderName + "\\n" +
+            "الدقة: " + resolution + "\\n" +
+            "معدل الإطارات: " + fpsText + "\\n" +
+            "الإطارات المتروكة: " + dropText + "\\n" +
+            "سرعة التشغيل: " + String.format(java.util.Locale.US, "%.2f×", speed) + "\\n" +
+            "استهلاك المعالج: " + String.format(java.util.Locale.US, "%.1f%%", cpuPct) + "\\n" +
+            "ذاكرة التطبيق: " + ramMb + " MB\\n\\n" +
+            "قد لا يكشف المحرك اسم المفكك الداخلي في كل الترميزات."
+    }
+
+'''
+    if marker not in mpv_activity:
+        raise SystemExit("MPVActivity diagnostics insertion point missing")
+    mpv_activity = mpv_activity.replace(marker, diagnostics_code + marker)
+    if "diagnosticsBtn.setOnClickListener" not in mpv_activity:
+        raise SystemExit("Could not attach diagnostics button")
+    write(mpv_activity_file, mpv_activity)
+

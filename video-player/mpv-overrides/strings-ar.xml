@@ -137,4 +137,48 @@
     <string name="nnf_name">الاسم</string>
     <string name="nnf_permission_external_write_denied">تم رفض إذن الوصول إلى وحدة التخزين</string>
 
+
+    <string name="btn_plus" translatable="false">+</string>
+    <string name="btn_minus" translatable="false">-</string>
+    <string name="ui_seek_distance">%1$s\n[%2$s]</string>
+    <string name="ui_fps">%.3f إطار/ث</string>
+    <string name="ui_speed">%.2f×</string>
+    <string name="ui_chapter_fallback">الفصل %1$d (%2$s)</string>
+    <string name="ui_chapter">%1$s (%2$s)</string>
+    <string name="ui_track">مسار %d</string>
+    <string name="ui_track_text">مسار %1$d: %2$s</string>
+    <string name="ui_track_title_lang">مسار %1$d: %2$s (%3$s)</string>
+    <string name="format_fixed_number" translatable="false">%.0f</string>
+    <string name="format_seconds">%.1f ثانية</string>
+    <string name="exit_warning_playlist">يتبقى %d عنصرًا في قائمة التشغيل.\nهل تريد الخروج؟</string>
+    <string name="uri_invalid_protocol">نوع الرابط غير مدعوم</string>
+    <string name="action_open_doc">فتح مستند</string>
+    <string name="action_pick_file_old">اختيار ملف (قديم)</string>
+    <string name="action_external_storage">وحدة التخزين</string>
+    <string name="pref_default_file_manager_path_summary" translatable="false">%s</string>
+    <string name="pref_default_audio_language_summary" translatable="false">%s</string>
+    <string name="pref_default_subtitle_language_summary" translatable="false">%s</string>
+    <string name="pref_background_play_default" translatable="false">never</string>
+    <string name="pref_remember_brightness_summary">استعادة مستوى السطوع السابق عند فتح المشغل.</string>
+    <string name="pref_auto_rotation_default" translatable="false">auto</string>
+    <string name="pref_no_ui_pause_default" translatable="false">audio-only</string>
+    <string name="pref_gesture_horiz_title">السحب أفقيًا</string>
+    <string name="pref_gesture_horiz_default" translatable="false">seek</string>
+    <string name="pref_gesture_vert_left_title">السحب رأسيًا (الجهة اليسرى)</string>
+    <string name="pref_gesture_vert_left_default" translatable="false">bright</string>
+    <string name="pref_gesture_vert_right_title">السحب رأسيًا (الجهة اليمنى)</string>
+    <string name="pref_gesture_vert_right_default" translatable="false">volume</string>
+    <string name="pref_gesture_tap_left_title">النقر مرتين (اليسار)</string>
+    <string name="pref_gesture_tap_left_default" translatable="false">none</string>
+    <string name="pref_gesture_tap_center_title">النقر مرتين (المنتصف)</string>
+    <string name="pref_gesture_tap_center_default" translatable="false">none</string>
+    <string name="pref_gesture_tap_right_title">النقر مرتين (اليمين)</string>
+    <string name="pref_gesture_tap_right_default" translatable="false">none</string>
+    <string name="pref_gesture_custom_helptext">يمكنك ربط الإيماءة بأمر مخصص من ملف إعدادات الاختصارات.</string>
+    <string name="pref_video_interpolation_sync_default" translatable="false">audio</string>
+    <string name="pref_video_tscale_message">يعمل هذا الخيار عند تفعيل استيفاء الإطارات.</string>
+    <string name="pref_ignore_audio_focus_title">تجاهل أولوية الصوت</string>
+    <string name="pref_ignore_audio_focus_summary">السماح بالتشغيل عند تشغيل صوت من تطبيق آخر.</string>
+    <string name="pref_gpu_debug_title">تفعيل تشخيص OpenGL</string>
+
 </resources>

@@ -212,7 +212,7 @@ if "private fun toggleIbrahimDiagnostics()" not in mpv_activity:
         val decoderName = MPVLib.getPropertyString("current-tracks/video/decoder-desc")
             ?: MPVLib.getPropertyString("video-decoder") ?: "غير متاح من المحرك"
         val fps = MPVLib.getPropertyDouble("estimated-vf-fps")
-            ?: player.estimatedVfFps.takeIf { it > 0 }?.toDouble()
+            ?: player.estimatedVfFps?.takeIf { it > 0.0 }
         val drops = MPVLib.getPropertyInt("decoder-frame-drop-count")
             ?: MPVLib.getPropertyInt("frame-drop-count")
         val w = MPVLib.getPropertyInt("video-params/w")

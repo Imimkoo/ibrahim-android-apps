@@ -69,7 +69,10 @@ jobs:
                   echo "===== $f ====="
                   file "$f"
                   readelf -d "$f" 2>/dev/null | grep -E 'SONAME|NEEDED' || true
-                  nm -D "$f" 2>/dev/null | grep -E ' (avcodec_find_decoder_by_name|avcodec_find_decoder|avcodec_alloc_context3|avcodec_open2|avcodec_send_packet|avcodec_receive_frame|avcodec_flush_buffers|avcodec_free_context|av_packet_alloc|av_packet_free|av_frame_alloc|av_frame_free|av_frame_unref|av_malloc|av_free|sws_getContext|sws_scale|sws_freeContext|av_strerror|av_get_pix_fmt_name)$' | head -100 || true
+                  echo "-- FFmpeg exported API symbols --"
+                  nm -D --defined-only "$f" 2>/dev/null | grep -E ' (avcodec_|av_packet_|av_frame_|av_malloc|av_free|sws_)' | head -200 || true
+                  echo "-- decoder names / build strings --"
+                  strings "$f" 2>/dev/null | grep -Ei 'libdav1d|dav1d|AV1 decoder|avcodec_find_decoder|FFmpeg version|configuration:' | head -120 || true
                   ;;
               esac
             done

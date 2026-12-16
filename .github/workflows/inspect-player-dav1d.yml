@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download this repository's exact released Ibrahim Player APK
+      - name: Download exact Ibrahim Player build 85
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -35,37 +35,59 @@ jobs:
           echo "b135c2b5bb4e2220b8aadc422581bc0ef5c1c626ac974fe20816526333e75d90  player/ibrahim-player-build-85.apk" \
             | sha256sum --check
           unzip -t player/ibrahim-player-build-85.apk >/dev/null
-          unzip -Z1 player/ibrahim-player-build-85.apk | grep '^lib/arm64-v8a/.*\.so$' | tee report/player-native-libraries.txt
-          unzip -j player/ibrahim-player-build-85.apk 'lib/arm64-v8a/*.so' -d player/native >/dev/null
 
-      - name: Inspect native libraries for bundled dav1d
+      - name: Extract every native object and list dependency closure
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq binutils
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, re
+          apk=Path("player/ibrahim-player-build-85.apk")
+          root=Path("player/all-native")
+          with zipfile.ZipFile(apk) as z:
+              names=[n for n in z.namelist() if n.lower().endswith(".so")]
+              print("ALL APK .so PATHS:")
+              for n in names:
+                  info=z.getinfo(n)
+                  print(f"{info.file_size:>12}  {n}")
+                  dest=root/n
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  dest.write_bytes(z.read(n))
+              print(f"TOTAL_SHARED_OBJECTS={len(names)}")
+          PY
           {
-            echo "Ibrahim Player 1.2.0 build 85"
-            echo "APK SHA256: b135c2b5bb4e2220b8aadc422581bc0ef5c1c626ac974fe20816526333e75d90"
+            echo "=== AV1 / FFmpeg libraries in APK ==="
+            find player/all-native -type f | grep -Ei 'dav1d|avcodec|avformat|avutil|swscale|swresample|avfilter|avdevice|mpv|c\+\+_shared|placebo|ass|ssl|crypto' | sort
             echo
-            for f in player/native/*.so; do
-              echo "===== $f ====="
-              file "$f"
-              echo "-- NEEDED --"
-              readelf -d "$f" 2>/dev/null | grep NEEDED || true
-              echo "-- exported dav1d symbols --"
-              nm -D "$f" 2>/dev/null | grep -Ei 'dav1d_(open|close|default_settings|send_data|get_picture|version|version_api)' | head -100 || true
-              echo "-- dav1d strings --"
-              strings "$f" 2>/dev/null | grep -Ei 'dav1d|AV1 decoder|libdav1d|1\.5\.[0-9]|1\.4\.[0-9]' | head -100 || true
+            for f in $(find player/all-native -type f | sort); do
+              base="$(basename "$f")"
+              case "$base" in
+                libavcodec.so|libavformat.so|libavutil.so|libswscale.so|libswresample.so|libavfilter.so|libavdevice.so|libmpv.so|libc++_shared.so|libplacebo.so|libass.so|libdav1d.so)
+                  echo "===== $f ====="
+                  file "$f"
+                  readelf -d "$f" 2>/dev/null | grep -E 'SONAME|NEEDED' || true
+                  nm -D "$f" 2>/dev/null | grep -E ' (avcodec_find_decoder_by_name|avcodec_find_decoder|avcodec_alloc_context3|avcodec_open2|avcodec_send_packet|avcodec_receive_frame|avcodec_flush_buffers|avcodec_free_context|av_packet_alloc|av_packet_free|av_frame_alloc|av_frame_free|av_frame_unref|av_malloc|av_free|sws_getContext|sws_scale|sws_freeContext|av_strerror|av_get_pix_fmt_name)$' | head -100 || true
+                  ;;
+              esac
             done
-          } | tee report/player-decoder-native-audit.txt
+          } | tee report/player-all-native-audit.txt
 
-      - name: Upload player native library audit
-        uses: actions/upload-artifact@v4
-        with:
-          name: Ibrahim-Player-Build85-Native-Decoder-Audit
-          path: |
-            report/player-native-libraries.txt
-            report/player-decoder-native-audit.txt
-            player/native/*
-          retention-days: 7
+      - name: Print APK-level ABI and library load metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile,re
+          z=zipfile.ZipFile("player/ibrahim-player-build-85.apk")
+          print("APK native / dynamic library entries:")
+          for n in z.namelist():
+              if ".so" in n.lower() or "native" in n.lower() or "ffmpeg" in n.lower():
+                  print(n)
+          print("\nManifest / packaging relevant entries:")
+          for n in z.namelist():
+              if "manifest" in n.lower() or n.endswith(".json") or n.endswith(".properties"):
+                  print(n)
+          PY

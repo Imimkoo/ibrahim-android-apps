@@ -1,0 +1,71 @@
+name: Inspect Ibrahim Player bundled dav1d
+
+on:
+  push:
+    branches:
+      - ibrahim-player-pro-ui
+    paths:
+      - .github/workflows/inspect-player-dav1d.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download this repository's exact released Ibrahim Player APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p player/native report
+          gh release download ibrahim-player-mpv-v1.2.0-build-85 \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "Ibrahim-Player-MPV-1.2.0-ARM64.apk" \
+            --dir player
+          mv player/Ibrahim-Player-MPV-1.2.0-ARM64.apk player/ibrahim-player-build-85.apk
+          echo "b135c2b5bb4e2220b8aadc422581bc0ef5c1c626ac974fe20816526333e75d90  player/ibrahim-player-build-85.apk" \
+            | sha256sum --check
+          unzip -t player/ibrahim-player-build-85.apk >/dev/null
+          unzip -Z1 player/ibrahim-player-build-85.apk | grep '^lib/arm64-v8a/.*\.so$' | tee report/player-native-libraries.txt
+          unzip -j player/ibrahim-player-build-85.apk 'lib/arm64-v8a/*.so' -d player/native >/dev/null
+
+      - name: Inspect native libraries for bundled dav1d
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq binutils
+          {
+            echo "Ibrahim Player 1.2.0 build 85"
+            echo "APK SHA256: b135c2b5bb4e2220b8aadc422581bc0ef5c1c626ac974fe20816526333e75d90"
+            echo
+            for f in player/native/*.so; do
+              echo "===== $f ====="
+              file "$f"
+              echo "-- NEEDED --"
+              readelf -d "$f" 2>/dev/null | grep NEEDED || true
+              echo "-- exported dav1d symbols --"
+              nm -D "$f" 2>/dev/null | grep -Ei 'dav1d_(open|close|default_settings|send_data|get_picture|version|version_api)' | head -100 || true
+              echo "-- dav1d strings --"
+              strings "$f" 2>/dev/null | grep -Ei 'dav1d|AV1 decoder|libdav1d|1\.5\.[0-9]|1\.4\.[0-9]' | head -100 || true
+            done
+          } | tee report/player-decoder-native-audit.txt
+
+      - name: Upload player native library audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ibrahim-Player-Build85-Native-Decoder-Audit
+          path: |
+            report/player-native-libraries.txt
+            report/player-decoder-native-audit.txt
+            player/native/*
+          retention-days: 7

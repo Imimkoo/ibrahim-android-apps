@@ -22,10 +22,13 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
@@ -51,6 +54,10 @@ class MainActivity : Activity() {
     private lateinit var noteInput: EditText
     private lateinit var pauseButton: TextView
     private lateinit var folderLabel: TextView
+    private lateinit var formatSpinner: Spinner
+    private lateinit var qualitySpinner: Spinner
+    private lateinit var formatHint: TextView
+    private lateinit var formatBadge: TextView
 
     private var treeUri: Uri? = null
     private val PICK_SAVE_FOLDER = 72
@@ -59,6 +66,8 @@ class MainActivity : Activity() {
     private var player: MediaPlayer? = null
     private var activeName: String? = null
     private var activeUri: Uri? = null
+    private var activeFormat: String = "wav"
+    private var activeBitrate: Int = 96000
     private var isRecording = false
     private var isPaused = false
     private var finishRequested = false
@@ -100,9 +109,10 @@ class MainActivity : Activity() {
                     isRecording = false
                     isPaused = false
                     wave.isActive = false
-                    if (finishRequested) {
+                    if (finishRequested || (name != null && name == activeName)) {
                         activeName = null
                         activeUri = null
+                        activeFormat = "wav"
                         elapsedBeforeSegment = 0L
                         timer.text = "00:00"
                     }
@@ -112,10 +122,23 @@ class MainActivity : Activity() {
                     refreshLibrary()
                     name?.let { selected = findRecording(it); refreshLibrary() }
                 }
+                RecordingService.EVENT_RESUMED -> {
+                    isRecording = true
+                    isPaused = false
+                    recordStatus.text = "استكمال التسجيل في نفس الملف"
+                    wave.isActive = true
+                    updateControls()
+                    handler.removeCallbacks(progressTask); handler.post(progressTask)
+                }
                 RecordingService.EVENT_ERROR -> {
                     isRecording = false
                     isPaused = false
                     finishRequested = false
+                    activeName = null
+                    activeUri = null
+                    activeFormat = "wav"
+                    elapsedBeforeSegment = 0L
+                    timer.text = "00:00"
                     wave.isActive = false
                     recordStatus.text = "حدثت مشكلة في التسجيل"
                     updateControls()
@@ -144,6 +167,7 @@ class MainActivity : Activity() {
             addAction(RecordingService.EVENT_SAVED)
             addAction(RecordingService.EVENT_PAUSED)
             addAction(RecordingService.EVENT_ERROR)
+            addAction(RecordingService.EVENT_RESUMED)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(savedReceiver, filter, RECEIVER_NOT_EXPORTED)
         else { @Suppress("DEPRECATION") registerReceiver(savedReceiver, filter) }
@@ -178,6 +202,37 @@ class MainActivity : Activity() {
         settings.addView(action("عن التطبيق وصانعه", Color.rgb(232, 238, 247), Color.rgb(32, 54, 85)) { showAbout() }, topMargin(8))
         page.addView(settings, topMargin(8))
 
+        val encoding = card()
+        encoding.addView(sectionTitle("صيغة وجودة التسجيل"))
+        encoding.addView(label("اختر صيغة مناسبة للمساحة وجودة الصوت", 12f, Color.rgb(105, 117, 137)))
+        formatSpinner = Spinner(this)
+        val formatAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item,
+            listOf("AAC مضغوط — مساحة أقل", "WAV خام — حجم أكبر"))
+        formatAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        formatSpinner.adapter = formatAdapter
+        formatSpinner.setSelection(if (prefs.getString("record_format", "aac") == "wav") 1 else 0)
+        encoding.addView(formatSpinner, topMargin(6))
+        encoding.addView(label("مستوى جودة AAC", 13f, Color.rgb(44, 59, 83), true).apply { setPadding(0, dp(10), 0, 0) })
+        qualitySpinner = Spinner(this)
+        val qualityAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item,
+            listOf("64 kbps — توفير أعلى", "96 kbps — متوازن", "128 kbps — جودة أعلى"))
+        qualityAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        qualitySpinner.adapter = qualityAdapter
+        val savedBitrate = prefs.getInt("aac_bitrate", 96000)
+        qualitySpinner.setSelection(when (savedBitrate) { 64000 -> 0; 128000 -> 2; else -> 1 })
+        encoding.addView(qualitySpinner, topMargin(4))
+        formatHint = label("", 12f, Color.rgb(27, 132, 101)).apply { setPadding(0, dp(8), 0, 0) }
+        encoding.addView(formatHint)
+        val selectionListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                updateFormatSummary()
+            }
+        }
+        formatSpinner.onItemSelectedListener = selectionListener
+        qualitySpinner.onItemSelectedListener = selectionListener
+        page.addView(encoding, topMargin(10))
+
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(25, 43, 75), Color.rgb(39, 64, 101))).apply { cornerRadius = dp(24).toFloat() }
@@ -194,8 +249,10 @@ class MainActivity : Activity() {
         hero.addView(timer)
         wave = WaveformView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(54)) }
         hero.addView(wave)
-        hero.addView(label("WAV • تسجيل مباشر إلى الملفات", 12f, Color.rgb(190, 205, 226)).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) })
+        formatBadge = label("AAC • تسجيل مضغوط", 12f, Color.rgb(190, 205, 226)).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }
+        hero.addView(formatBadge)
         page.addView(hero)
+        updateFormatSummary()
 
         val details = card()
         details.addView(sectionTitle("تفاصيل التسجيل الجديد"))
@@ -306,6 +363,40 @@ class MainActivity : Activity() {
             .setPositiveButton("تمام", null).show()
     }
 
+    private fun selectedFormat(): String = if (::formatSpinner.isInitialized && formatSpinner.selectedItemPosition == 1) "wav" else "aac"
+    private fun selectedBitrate(): Int = when (if (::qualitySpinner.isInitialized) qualitySpinner.selectedItemPosition else 1) {
+        0 -> 64000
+        2 -> 128000
+        else -> 96000
+    }
+    private fun updateFormatSummary() {
+        if (!::formatHint.isInitialized || !::formatBadge.isInitialized) return
+        val format = selectedFormat()
+        val bitrate = selectedBitrate()
+        prefs.edit().putString("record_format", format).putInt("aac_bitrate", bitrate).apply()
+        if (format == "aac") {
+            val size = bitrate * 60.0 / 8.0 / (1024.0 * 1024.0)
+            val quality = when (bitrate) { 64000 -> "اقتصادي"; 128000 -> "جودة أعلى"; else -> "متوازن" }
+            formatHint.text = "جودة " + quality + " — حوالي " + String.format(Locale.US, "%.1f", size) + " ميجابايت لكل دقيقة."
+            formatBadge.text = "AAC مضغوط • مساحة أقل • " + (bitrate / 1000) + " kbps"
+            qualitySpinner.visibility = View.VISIBLE
+        } else {
+            formatHint.text = "WAV خام — حوالي 5.3 ميجابايت لكل دقيقة."
+            formatBadge.text = "WAV خام • بدون ضغط • حجم أكبر"
+            qualitySpinner.visibility = View.GONE
+        }
+        formatSpinner.isEnabled = !isRecording && !isPaused
+        qualitySpinner.isEnabled = format == "aac" && !isRecording && !isPaused
+    }
+
+    private fun durationMs(doc: DocumentFile): Long {
+        val name = doc.name ?: return 0L
+        return if (name.endsWith(".aac", true)) {
+            val rate = prefs.getInt("bitrate:$name", prefs.getInt("aac_bitrate", 96000)).coerceAtLeast(32000)
+            doc.length() * 8_000L / rate
+        } else ((doc.length() - 44L).coerceAtLeast(0L) / 88200L) * 1000L
+    }
+
     private fun rootFolder(): DocumentFile? = treeUri?.let { DocumentFile.fromTreeUri(this, it) }
     private fun findRecording(name: String): DocumentFile? = rootFolder()?.findFile(name)?.takeIf { it.isFile }
     private fun startNewRecording() {
@@ -313,13 +404,18 @@ class MainActivity : Activity() {
         if (root == null) { toast("اختَر مجلد التسجيلات أولًا"); chooseSaveFolder(); return }
         if (isRecording || isPaused) { toast("أنهِ التسجيل الحالي أولًا"); return }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val name = "audio_$stamp.wav"
-        val doc = root.createFile("audio/wav", name)
+        val format = selectedFormat()
+        val extension = if (format == "aac") "aac" else "wav"
+        val mime = if (format == "aac") "audio/aac" else "audio/wav"
+        val name = "audio_$stamp.$extension"
+        val doc = root.createFile(mime, name)
         if (doc == null) { toast("لم يمكن إنشاء الملف في المجلد المختار"); return }
         val enteredTitle = titleInput.text.toString().trim()
         val suggested = "تسجيل " + SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date())
         prefs.edit().putString("title:$name", enteredTitle.ifBlank { suggested })
-            .putString("note:$name", noteInput.text.toString().trim()).apply()
+            .putString("note:$name", noteInput.text.toString().trim())
+            .putString("format:$name", format).putInt("bitrate:$name", selectedBitrate())
+            .putLong("elapsed:$name", 0L).apply()
         titleInput.setText(""); noteInput.setText("")
         selected = doc
         beginCapture(doc, false)
@@ -334,8 +430,10 @@ class MainActivity : Activity() {
         val name = doc.name ?: "recording.wav"
         activeName = name
         activeUri = doc.uri
+        activeFormat = prefs.getString("format:$name", if (name.endsWith(".aac", true)) "aac" else "wav") ?: "wav"
+        activeBitrate = prefs.getInt("bitrate:$name", prefs.getInt("aac_bitrate", 96000))
         isPaused = false; isRecording = true; finishRequested = false
-        elapsedBeforeSegment = ((doc.length() - 44L).coerceAtLeast(0L) / 88200L) * 1000L
+        elapsedBeforeSegment = durationMs(doc)
         segmentStartedAt = SystemClock.elapsedRealtime()
         timer.text = formatTime(elapsedBeforeSegment)
         wave.isActive = true
@@ -344,6 +442,8 @@ class MainActivity : Activity() {
         handler.removeCallbacks(progressTask); handler.post(progressTask)
         val intent = Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_START)
             .putExtra(RecordingService.EXTRA_NAME, name).putExtra(RecordingService.EXTRA_URI, doc.uri.toString())
+            .putExtra(RecordingService.EXTRA_FORMAT, activeFormat)
+            .putExtra(RecordingService.EXTRA_BITRATE, activeBitrate)
         try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent) }
         catch (e: Exception) {
             isRecording = false; wave.isActive = false; updateControls()
@@ -380,9 +480,17 @@ class MainActivity : Activity() {
             recordStatus.text = "جارٍ إنهاء التسجيل وتحديث الملف…"; updateControls()
             startService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_STOP))
         } else if (isPaused) {
-            finishRequested = true; activeName = null; activeUri = null; isPaused = false
-            elapsedBeforeSegment = 0L; timer.text = "00:00"; recordStatus.text = "تم حفظ التسجيل في مكانه"
-            updateControls(); refreshLibrary()
+            if (activeFormat == "aac") {
+                finishRequested = true
+                isPaused = false
+                recordStatus.text = "جارٍ إنهاء ملف AAC وتثبيت الصوت…"
+                updateControls()
+                startService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_STOP))
+            } else {
+                finishRequested = true; activeName = null; activeUri = null; isPaused = false
+                elapsedBeforeSegment = 0L; timer.text = "00:00"; recordStatus.text = "تم حفظ التسجيل في مكانه"
+                updateControls(); refreshLibrary()
+            }
         }
     }
 
@@ -390,11 +498,15 @@ class MainActivity : Activity() {
         if (!::pauseButton.isInitialized) return
         pauseButton.text = when { isRecording -> "Ⅱ  إيقاف مؤقت"; isPaused -> "▶  متابعة"; else -> "Ⅱ  إيقاف مؤقت" }
         pauseButton.alpha = if (activeName == null) 0.55f else 1f
+        if (::formatSpinner.isInitialized) formatSpinner.isEnabled = !isRecording && !isPaused
+        if (::qualitySpinner.isInitialized) qualitySpinner.isEnabled = !isRecording && !isPaused && selectedFormat() == "aac"
     }
 
     private fun refreshLibrary() {
         if (!::library.isInitialized) return
-        recordings = (rootFolder()?.listFiles()?.filter { it.isFile && it.name?.endsWith(".wav", true) == true } ?: emptyList())
+        recordings = (rootFolder()?.listFiles()?.filter {
+            it.isFile && (it.name?.endsWith(".wav", true) == true || it.name?.endsWith(".aac", true) == true)
+        } ?: emptyList())
             .sortedByDescending { it.lastModified() }.toMutableList()
         countLabel.text = "${recordings.size} تسجيل"
         library.removeAllViews()
@@ -427,11 +539,12 @@ class MainActivity : Activity() {
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         top.addView(label(displayTitle(name), 15f, Color.rgb(36, 51, 76), true), LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(label(formatDuration(doc.length()), 12f, Color.rgb(27, 132, 101), true).apply {
+        top.addView(label(formatDuration(doc), 12f, Color.rgb(27, 132, 101), true).apply {
             background = rounded(Color.rgb(225, 243, 236), 30); setPadding(dp(9), dp(5), dp(9), dp(5))
         })
         outer.addView(top)
-        outer.addView(label(formatDate(doc.lastModified()) + "  •  " + formatSize(doc.length()), 11f, Color.rgb(120, 131, 149)).apply { setPadding(0, dp(5), 0, 0) })
+        val fmtLabel = if (name.endsWith(".aac", true)) "AAC مضغوط" else "WAV خام"
+        outer.addView(label("$fmtLabel  •  " + formatDate(doc.lastModified()) + "  •  " + formatSize(doc.length()), 11f, Color.rgb(120, 131, 149)).apply { setPadding(0, dp(5), 0, 0) })
         val note = displayNote(name)
         if (note.isNotBlank()) outer.addView(label("ملحوظة: $note", 12f, Color.rgb(82, 96, 119)).apply { maxLines = 2; setPadding(0, dp(7), 0, 0) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL }
@@ -446,25 +559,66 @@ class MainActivity : Activity() {
     }
 
     private fun editDetails(name: String) {
+        val doc = findRecording(name) ?: return
+        if (activeUri == doc.uri && (isRecording || isPaused)) {
+            toast("أنهِ التسجيل قبل تغيير اسم الملف"); return
+        }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(8), dp(4), 0) }
         val title = editField("اسم التسجيل", false).apply { setText(displayTitle(name)) }
         val note = editField("اكتب ملحوظتك هنا", true).apply { setText(displayNote(name)) }
-        box.addView(title, matchWrap()); box.addView(note, LinearLayout.LayoutParams(-1, dp(100)).apply { topMargin = dp(10) })
-        AlertDialog.Builder(this).setTitle("تفاصيل التسجيل").setView(box).setNegativeButton("إلغاء", null)
+        box.addView(title, matchWrap())
+        box.addView(label("سيتم تغيير اسم الملف نفسه داخل مجلد التسجيلات.", 11f, Color.rgb(105, 117, 137)).apply { setPadding(0, dp(5), 0, 0) })
+        box.addView(note, LinearLayout.LayoutParams(-1, dp(100)).apply { topMargin = dp(10) })
+        AlertDialog.Builder(this).setTitle("اسم التسجيل والملحوظة").setView(box).setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ") { _, _ ->
-                prefs.edit().putString("title:$name", title.text.toString().trim().ifBlank { "تسجيل صوتي" })
-                    .putString("note:$name", note.text.toString().trim()).apply()
-                refreshLibrary(); toast("تم حفظ الاسم والملحوظة")
+                val entered = title.text.toString().trim().ifBlank { "تسجيل صوتي" }
+                val safeBase = sanitizeFileBase(entered)
+                val extension = if (name.endsWith(".aac", true)) ".aac" else ".wav"
+                val newName = safeBase + extension
+                val root = rootFolder()
+                if (root == null) { toast("مجلد التسجيلات غير متاح"); return@setPositiveButton }
+                val collision = root.findFile(newName)
+                if (newName != name && collision != null && collision.uri != doc.uri) {
+                    toast("يوجد ملف آخر بالاسم ده، اختَر اسمًا مختلفًا"); return@setPositiveButton
+                }
+                val oldFormat = prefs.getString("format:$name", if (extension == ".aac") "aac" else "wav") ?: "wav"
+                val oldBitrate = prefs.getInt("bitrate:$name", 96000)
+                val oldElapsed = prefs.getLong("elapsed:$name", 0L)
+                val renamed = if (newName == name) true else doc.renameTo(newName)
+                if (!renamed) { toast("تعذّر تغيير اسم الملف في مجلد الملفات"); return@setPositiveButton }
+                val updated = root.findFile(newName) ?: doc
+                prefs.edit()
+                    .remove("title:$name").remove("note:$name").remove("format:$name")
+                    .remove("bitrate:$name").remove("elapsed:$name")
+                    .putString("title:$newName", entered)
+                    .putString("note:$newName", note.text.toString().trim())
+                    .putString("format:$newName", oldFormat)
+                    .putInt("bitrate:$newName", oldBitrate)
+                    .putLong("elapsed:$newName", oldElapsed).apply()
+                selected = updated
+                refreshLibrary()
+                toast(if (newName == name) "تم حفظ الاسم والملحوظة" else "تم تغيير اسم الملف وحفظ الملحوظة")
             }.show()
+    }
+
+    private fun sanitizeFileBase(value: String): String {
+        val cleaned = value.trim().map { ch ->
+            if (ch.isLetterOrDigit() || ch == ' ' || ch == '-' || ch == '_') ch else '_'
+        }.joinToString("").trim().replace(Regex("\\s+"), "_").trim('_', '.')
+        return cleaned.take(64).ifBlank { "تسجيل_صوتي" }
     }
 
     private fun confirmDelete(doc: DocumentFile) {
         val name = doc.name ?: return
+        if (activeUri == doc.uri && (isRecording || isPaused)) {
+            toast("أنهِ التسجيل الحالي قبل حذفه"); return
+        }
         AlertDialog.Builder(this).setTitle("حذف التسجيل؟").setMessage("سيتم حذف «${displayTitle(name)}» نهائيًا من مجلد الملفات.")
             .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
                 if (selected?.uri == doc.uri) stopPlayer()
                 if (doc.delete()) {
-                    prefs.edit().remove("title:$name").remove("note:$name").apply()
+                    prefs.edit().remove("title:$name").remove("note:$name").remove("format:$name")
+                        .remove("bitrate:$name").remove("elapsed:$name").apply()
                     if (selected?.uri == doc.uri) selected = null
                     refreshLibrary(); toast("تم حذف التسجيل من المجلد")
                 } else toast("تعذّر حذف الملف")
@@ -500,9 +654,9 @@ class MainActivity : Activity() {
         player = null; if (::playbackBox.isInitialized) playbackBox.visibility = View.GONE
     }
 
-    private fun displayTitle(name: String): String = prefs.getString("title:$name", null)?.takeIf { it.isNotBlank() } ?: name.removeSuffix(".wav")
+    private fun displayTitle(name: String): String = prefs.getString("title:$name", null)?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast(".")
     private fun displayNote(name: String): String = prefs.getString("note:$name", "") ?: ""
-    private fun formatDuration(bytes: Long): String = formatTime(((bytes - 44L).coerceAtLeast(0L) / 88200L) * 1000L)
+    private fun formatDuration(doc: DocumentFile): String = formatTime(durationMs(doc))
     private fun formatTime(ms: Long): String {
         val seconds = (ms / 1000L).coerceAtLeast(0)
         return String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)

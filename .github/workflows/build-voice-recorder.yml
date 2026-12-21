@@ -29,6 +29,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create voice-recorder-v4.3 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
-            --title "Sawt Voice Recorder v4.3" \
-            --notes "Arabic offline voice recorder by Ibrahim. Supports compact AAC-LC ADTS at 64/96/128 kbps and uncompressed WAV. Both formats write directly into the chosen Files folder and append to the same file when continued. Rename updates the actual file name; delete removes the file from the selected folder."
+          gh release create voice-recorder-v4.4 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
+            --title "Sawt Voice Recorder v4.4" \
+            --notes "Recorder v4.4: instant in-place day/night theme, real microphone input meter, compact controls, and a close button for playback. Keeps AAC/WAV recording, direct-to-folder saving, continuation, rename and delete."

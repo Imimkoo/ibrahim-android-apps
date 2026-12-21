@@ -23,6 +23,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
 
 class RecordingService : Service() {
     companion object {
@@ -33,6 +36,8 @@ class RecordingService : Service() {
         const val EVENT_PAUSED = "com.ibrahim.voicerecorder.RECORDING_PAUSED"
         const val EVENT_RESUMED = "com.ibrahim.voicerecorder.RECORDING_RESUMED"
         const val EVENT_ERROR = "com.ibrahim.voicerecorder.RECORDING_ERROR"
+        const val EVENT_LEVEL = "com.ibrahim.voicerecorder.RECORDING_LEVEL"
+        const val EXTRA_LEVEL = "recording_input_level"
         const val EXTRA_NAME = "recording_name"
         const val EXTRA_URI = "recording_uri"
         const val EXTRA_FORMAT = "recording_format"
@@ -40,6 +45,7 @@ class RecordingService : Service() {
         const val CHANNEL_ID = "voice_recording"
         private const val TAG = "VoiceRecorder"
         private const val SAMPLE_RATE = 44100
+        private const val METER_INTERVAL_MS = 80L
     }
 
     private val running = AtomicBoolean(false)
@@ -50,6 +56,7 @@ class RecordingService : Service() {
     @Volatile private var channel: FileChannel? = null
     @Volatile private var descriptor: ParcelFileDescriptor? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    @Volatile private var lastMeterBroadcastAt = 0L
 
     @Volatile private var aacMode = false
     @Volatile private var aacPaused = false
@@ -118,7 +125,10 @@ class RecordingService : Service() {
                 try {
                     while (running.get()) {
                         val n = audio.read(buffer, 0, buffer.size)
-                        if (n > 0) writeFully(ch, ByteBuffer.wrap(buffer, 0, n))
+                        if (n > 0) {
+                            publishAudioLevel(buffer, n)
+                            writeFully(ch, ByteBuffer.wrap(buffer, 0, n))
+                        }
                         else if (n < 0 && running.get()) throw IllegalStateException("حدث خطأ أثناء قراءة الصوت: $n")
                     }
                     ch.force(true)
@@ -135,6 +145,7 @@ class RecordingService : Service() {
                     try { descriptor?.close() } catch (_: Exception) {}
                     descriptor = null
                     running.set(false)
+                    publishMeterSilence()
                     sendBroadcast(Intent(completionEvent).setPackage(packageName).putExtra(EXTRA_NAME, currentName))
                     releaseWakeLock(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
                 }
@@ -217,6 +228,7 @@ class RecordingService : Service() {
                         val n = audio.read(pcm, 0, readSize, AudioRecord.READ_BLOCKING)
                         if (n > 0) {
                             val safeN = n and -2
+                            publishAudioLevel(pcm, safeN)
                             input.put(pcm, 0, safeN)
                             val pts = totalPcmBytes * 1_000_000L / (SAMPLE_RATE * 2L)
                             encoder.queueInputBuffer(inputIndex, 0, safeN, pts, 0)
@@ -274,12 +286,14 @@ class RecordingService : Service() {
     private fun pauseAac() {
         if (aacEncoder == null || aacPaused || aacStopping) return
         aacPaused = true
+        publishMeterSilence()
         sendBroadcast(Intent(EVENT_PAUSED).setPackage(packageName).putExtra(EXTRA_NAME, currentName))
     }
 
     private fun resumeAac() {
         if (aacEncoder == null || !aacPaused || aacStopping) return
         aacPaused = false
+        publishMeterSilence()
         sendBroadcast(Intent(EVENT_RESUMED).setPackage(packageName).putExtra(EXTRA_NAME, currentName))
     }
 
@@ -290,6 +304,7 @@ class RecordingService : Service() {
     private fun finishAac(error: String?) {
         cleanupAac()
         aacMode = false; aacPaused = false; aacStopping = false
+        publishMeterSilence()
         releaseWakeLock(); stopForeground(STOP_FOREGROUND_REMOVE)
         if (error == null) sendBroadcast(Intent(EVENT_SAVED).setPackage(packageName).putExtra(EXTRA_NAME, currentName))
         else sendError(error)
@@ -328,6 +343,32 @@ class RecordingService : Service() {
         try { recorder?.stop() } catch (_: Exception) {}
     }
 
+    private fun publishAudioLevel(pcm: ByteArray, length: Int) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastMeterBroadcastAt < METER_INTERVAL_MS) return
+        lastMeterBroadcastAt = now
+        var sumSquares = 0.0
+        var peak = 0
+        var count = 0
+        var index = 0
+        while (index + 1 < length) {
+            val sample = ((pcm[index + 1].toInt() shl 8) or (pcm[index].toInt() and 0xFF)).toShort().toInt()
+            val magnitude = abs(sample)
+            if (magnitude > peak) peak = magnitude
+            sumSquares += sample.toDouble() * sample.toDouble()
+            count++
+            index += 4
+        }
+        val rms = if (count == 0) 0.0 else sqrt(sumSquares / count) / 32768.0
+        val level = max(rms * 3.2, peak / 32768.0 * 0.65).toFloat().coerceIn(0f, 1f)
+        sendBroadcast(Intent(EVENT_LEVEL).setPackage(packageName).putExtra(EXTRA_LEVEL, level))
+    }
+
+    private fun publishMeterSilence() {
+        lastMeterBroadcastAt = 0L
+        sendBroadcast(Intent(EVENT_LEVEL).setPackage(packageName).putExtra(EXTRA_LEVEL, 0f))
+    }
+
     private fun sendError(message: String) {
         sendBroadcast(Intent(EVENT_ERROR).setPackage(packageName).putExtra("error_message", message))
     }
@@ -340,7 +381,7 @@ class RecordingService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(this, CHANNEL_ID)
             else @Suppress("DEPRECATION") android.app.Notification.Builder(this)
         val notification = builder.setContentTitle("صَوْت | إبراهيم")
-            .setContentText("التسجيل يُكتب مباشرة في مجلدك")
+            .setContentText("صَوْت يسجّل الآن")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(openPending)
             .addAction(android.app.Notification.Action.Builder(null, "إنهاء وحفظ", stopPending).build()).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)

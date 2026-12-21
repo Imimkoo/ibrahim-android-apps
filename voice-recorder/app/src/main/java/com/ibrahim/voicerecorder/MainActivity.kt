@@ -21,6 +21,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -33,10 +34,10 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.sin
 
 class MainActivity : Activity() {
     private lateinit var page: LinearLayout
+    private lateinit var rootScroll: ScrollView
     private lateinit var library: LinearLayout
     private lateinit var search: EditText
     private lateinit var recordStatus: TextView
@@ -45,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var playbackBox: LinearLayout
     private lateinit var playbackTitle: TextView
     private lateinit var playbackButton: TextView
+    private lateinit var playbackClose: TextView
     private lateinit var playbackSeek: SeekBar
     private lateinit var countLabel: TextView
     private lateinit var titleInput: EditText
@@ -56,6 +58,7 @@ class MainActivity : Activity() {
     private lateinit var stopButton: TextView
     private lateinit var themeButton: TextView
     private var darkMode = false
+    private var inputLevel = 0f
 
     private var treeUri: Uri? = null
     private val PICK_SAVE_FOLDER = 72
@@ -98,15 +101,18 @@ class MainActivity : Activity() {
                 RecordingService.EVENT_PAUSED -> {
                     isRecording = false
                     isPaused = true
+                    inputLevel = 0f
                     wave.isActive = false
-                    recordStatus.text = "التسجيل متوقف مؤقتًا — الملف محفوظ في مكانه"
+                    wave.setLevel(0f)
                     updateControls()
                     refreshLibrary()
                 }
                 RecordingService.EVENT_SAVED -> {
                     isRecording = false
                     isPaused = false
+                    inputLevel = 0f
                     wave.isActive = false
+                    wave.setLevel(0f)
                     if (finishRequested || (name != null && name == activeName)) {
                         activeName = null
                         activeUri = null
@@ -115,7 +121,6 @@ class MainActivity : Activity() {
                         timer.text = "00:00"
                     }
                     finishRequested = false
-                    recordStatus.text = "تم حفظ التسجيل في مجلده مباشرة"
                     updateControls()
                     refreshLibrary()
                     name?.let { selected = findRecording(it); refreshLibrary() }
@@ -123,14 +128,21 @@ class MainActivity : Activity() {
                 RecordingService.EVENT_RESUMED -> {
                     isRecording = true
                     isPaused = false
-                    recordStatus.text = "استكمال التسجيل في نفس الملف"
-                    wave.isActive = true
+                    inputLevel = 0f
+                    wave.setLevel(0f)
                     updateControls()
                     handler.removeCallbacks(progressTask); handler.post(progressTask)
+                }
+                RecordingService.EVENT_LEVEL -> {
+                    inputLevel = intent?.getFloatExtra(RecordingService.EXTRA_LEVEL, 0f) ?: 0f
+                    if (::wave.isInitialized) wave.setLevel(inputLevel)
+                    updateAudioIndicator()
                 }
                 RecordingService.EVENT_ERROR -> {
                     isRecording = false
                     isPaused = false
+                    inputLevel = 0f
+                    wave.setLevel(0f)
                     finishRequested = false
                     activeName = null
                     activeUri = null
@@ -165,6 +177,7 @@ class MainActivity : Activity() {
             addAction(RecordingService.EVENT_PAUSED)
             addAction(RecordingService.EVENT_ERROR)
             addAction(RecordingService.EVENT_RESUMED)
+            addAction(RecordingService.EVENT_LEVEL)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(savedReceiver, filter, RECEIVER_NOT_EXPORTED)
         else { @Suppress("DEPRECATION") registerReceiver(savedReceiver, filter) }
@@ -175,20 +188,20 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
-        val scroll = ScrollView(this).apply { setBackgroundColor(backgroundColor()); isFillViewport = true }
+        rootScroll = ScrollView(this).apply { setBackgroundColor(backgroundColor()); isFillViewport = true }
         page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(16), dp(12), dp(16), dp(26))
         }
-        scroll.addView(page); setContentView(scroll)
+        rootScroll.addView(page); setContentView(rootScroll)
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         header.addView(label("◉", 23f, accentColor(), true).apply {
-            gravity = Gravity.CENTER; background = rounded(accentSoftColor(), 14)
+            gravity = Gravity.CENTER; background = rounded(accentSoftColor(), 14); tag = "accentTile"
             layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
         })
         header.addView(label("صَوْت", 21f, primaryTextColor(), true).apply { setPadding(dp(10), 0, 0, 0) })
@@ -203,6 +216,7 @@ class MainActivity : Activity() {
         page.addView(header)
 
         folderLabel = label(folderShortName(), 11f, secondaryTextColor()).apply {
+            tag = "textSecondary"
             setPadding(dp(4), dp(7), dp(4), dp(9)); maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
             contentDescription = "Recording folder"
@@ -211,6 +225,7 @@ class MainActivity : Activity() {
         page.addView(folderLabel)
 
         val stage = card().apply {
+            tag = "stage"
             setPadding(dp(18), dp(17), dp(18), dp(16))
             background = rounded(stageColor(), 25, borderColor())
         }
@@ -219,9 +234,10 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         recordStatus = label(if (isRecording) "●  REC" else if (isPaused) "Ⅱ  PAUSED" else "READY",
-            11f, if (isRecording) recordColor() else secondaryTextColor(), true)
+            11f, if (isRecording) recordColor() else secondaryTextColor(), true).apply { tag = "status" }
         stageHeader.addView(recordStatus, LinearLayout.LayoutParams(0, -2, 1f))
         formatBadge = label(formatShortLabel(), 10f, accentColor(), true).apply {
+            tag = "formatBadge"
             background = rounded(accentSoftColor(), 30); setPadding(dp(10), dp(7), dp(10), dp(7))
             contentDescription = "Recording format settings"; setOnClickListener { showSettingsDialog() }
         }
@@ -236,7 +252,8 @@ class MainActivity : Activity() {
         }
         stage.addView(timer)
         wave = WaveformView(this, accentColor()).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(38)); isActive = isRecording
+            layoutParams = LinearLayout.LayoutParams(-1, dp(30)); isActive = isRecording
+            setLevel(inputLevel)
         }
         stage.addView(wave)
 
@@ -246,11 +263,11 @@ class MainActivity : Activity() {
         }
         pauseButton = iconAction(if (isPaused) "▶" else "Ⅱ", controlColor(), primaryTextColor(), 52,
             if (isPaused) "Resume recording" else "Pause recording") { togglePause() }
-        controls.addView(pauseButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(20) })
-        recordButton = iconAction("●", recordColor(), Color.WHITE, 72, "Start a new recording") { startNewRecording() }
-        controls.addView(recordButton, LinearLayout.LayoutParams(dp(72), dp(72)))
-        stopButton = iconAction("■", controlColor(), primaryTextColor(), 52, "Finish recording") { stopCapture() }
-        controls.addView(stopButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(20) })
+        controls.addView(pauseButton, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(16) })
+        recordButton = iconAction("●", recordColor(), Color.WHITE, 64, "Start a new recording") { startNewRecording() }
+        controls.addView(recordButton, LinearLayout.LayoutParams(dp(64), dp(64)))
+        stopButton = iconAction("■", controlColor(), primaryTextColor(), 46, "Finish recording") { stopCapture() }
+        controls.addView(stopButton, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(16) })
         stage.addView(controls); page.addView(stage)
 
         val details = card().apply { setPadding(dp(12), dp(10), dp(12), dp(10)) }
@@ -267,8 +284,10 @@ class MainActivity : Activity() {
         }
         playbackTitle = label("—", 13f, primaryTextColor(), true)
         playbackHeader.addView(playbackTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        playbackButton = iconAction("Ⅱ", accentSoftColor(), accentColor(), 42, "Pause playback") { togglePlayback() }
-        playbackHeader.addView(playbackButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        playbackButton = iconAction("Ⅱ", accentSoftColor(), accentColor(), 40, "Pause playback") { togglePlayback() }
+        playbackHeader.addView(playbackButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        playbackClose = iconAction("×", controlColor(), primaryTextColor(), 40, "Close playback") { stopPlayer() }
+        playbackHeader.addView(playbackClose, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(7) })
         playbackBox.addView(playbackHeader)
         playbackSeek = SeekBar(this)
         playbackSeek.progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
@@ -289,6 +308,7 @@ class MainActivity : Activity() {
         }
         libHeader.addView(label("Library", 16f, primaryTextColor(), true), LinearLayout.LayoutParams(0, -2, 1f))
         countLabel = label("0", 11f, secondaryTextColor(), true).apply {
+            tag = "chip"
             background = rounded(controlColor(), 30); setPadding(dp(10), dp(6), dp(10), dp(6))
         }
         libHeader.addView(countLabel); libraryCard.addView(libHeader)
@@ -544,8 +564,22 @@ class MainActivity : Activity() {
         }
         if (::wave.isInitialized) {
             wave.isActive = isRecording
+            if (!isRecording) wave.setLevel(0f)
             wave.invalidate()
         }
+        updateAudioIndicator()
+    }
+
+    private fun updateAudioIndicator() {
+        if (!::recordStatus.isInitialized) return
+        val label = when {
+            isRecording && inputLevel >= 0.035f -> "●  VOICE"
+            isRecording -> "●  REC"
+            isPaused -> "Ⅱ  PAUSED"
+            else -> "READY"
+        }
+        if (recordStatus.text.toString() != label) recordStatus.text = label
+        recordStatus.setTextColor(if (isRecording) recordColor() else secondaryTextColor())
     }
 
     private fun refreshLibrary() {
@@ -578,6 +612,7 @@ class MainActivity : Activity() {
         val chosen = selected?.uri == doc.uri
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            tag = if (chosen) "rowSelected" else "row"
             background = rounded(if (chosen) selectedRowColor() else controlColor(), 17, borderColor())
             setPadding(dp(11), dp(10), dp(11), dp(10))
             setOnClickListener { selected = doc; refreshLibrary() }
@@ -587,7 +622,7 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         val fileMark = label(if (name.endsWith(".aac", true)) "♫" else "▤", 18f, accentColor(), true).apply {
-            gravity = Gravity.CENTER; background = rounded(accentSoftColor(), 12)
+            gravity = Gravity.CENTER; background = rounded(accentSoftColor(), 12); tag = "accentTile"
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
         }
         top.addView(fileMark)
@@ -734,8 +769,11 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
     }
     private fun stopPlayer() {
-        handler.removeCallbacks(progressTask); try { player?.release() } catch (_: Exception) {}
-        player = null; if (::playbackBox.isInitialized) playbackBox.visibility = View.GONE
+        handler.removeCallbacks(progressTask)
+        try { player?.release() } catch (_: Exception) {}
+        player = null
+        if (::playbackBox.isInitialized) playbackBox.visibility = View.GONE
+        if (::playbackSeek.isInitialized) playbackSeek.progress = 0
     }
 
     private fun displayTitle(name: String): String = prefs.getString("title:$name", null)?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast(".")
@@ -772,21 +810,58 @@ class MainActivity : Activity() {
     }
 
     private fun toggleTheme() {
-        val title = if (::titleInput.isInitialized) titleInput.text.toString() else ""
-        val note = if (::noteInput.isInitialized) noteInput.text.toString() else ""
-        val query = if (::search.isInitialized) search.text.toString() else ""
         darkMode = !darkMode
         prefs.edit().putBoolean("dark_mode", darkMode).apply()
         applySystemBars()
-        buildScreen()
-        titleInput.setText(title); noteInput.setText(note); search.setText(query)
-        if (player != null) {
-            playbackBox.visibility = View.VISIBLE
-            playbackTitle.text = selected?.let { displayTitle(it.name ?: "") } ?: "Playback"
+        rootScroll.setBackgroundColor(backgroundColor())
+        themeButton.text = if (darkMode) "☀" else "☾"
+        themeButton.contentDescription = if (darkMode) "Switch to light mode" else "Switch to dark mode"
+        applyThemeToView(rootScroll)
+        wave.setWaveColor(accentColor())
+        playbackSeek.progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
+        playbackSeek.thumbTintList = android.content.res.ColorStateList.valueOf(accentColor())
+        updateFormatSummary()
+        updateControls()
+    }
+
+    private fun applyThemeToView(view: View) {
+        when (view.tag as? String) {
+            "surface" -> view.background = rounded(surfaceColor(), 20, borderColor())
+            "stage" -> view.background = rounded(stageColor(), 25, borderColor())
+            "row" -> view.background = rounded(controlColor(), 17, borderColor())
+            "rowSelected" -> view.background = rounded(selectedRowColor(), 17, borderColor())
+            "accentTile" -> view.background = rounded(accentSoftColor(), 14)
+            "formatBadge" -> view.background = rounded(accentSoftColor(), 30)
+            "chip" -> view.background = rounded(controlColor(), 30)
+            "input" -> view.background = rounded(controlColor(), 13, borderColor())
+            "iconButton" -> view.background = rounded(controlColor(), 16)
+            "recordAction" -> view.background = rounded(recordColor(), 30)
+            "playbackAction" -> view.background = rounded(accentSoftColor(), 16)
+            "smallAction" -> view.background = rounded(controlColor(), 11)
+            "dangerAction" -> view.background = rounded(dangerSoftColor(), 11)
         }
-        timer.text = if (isRecording) formatTime(elapsedBeforeSegment + SystemClock.elapsedRealtime() - segmentStartedAt)
-            else formatTime(elapsedBeforeSegment)
-        updateFormatSummary(); updateControls(); refreshLibrary()
+        if (view is TextView) {
+            when (view.tag as? String) {
+                "textPrimary" -> view.setTextColor(primaryTextColor())
+                "textSecondary" -> view.setTextColor(secondaryTextColor())
+                "textAccent", "formatBadge" -> view.setTextColor(accentColor())
+                "textRecord" -> view.setTextColor(recordColor())
+                "textDanger" -> view.setTextColor(dangerColor())
+                "textOnAccent", "recordAction" -> view.setTextColor(Color.WHITE)
+                "iconButton", "smallAction" -> view.setTextColor(primaryTextColor())
+                "playbackAction" -> view.setTextColor(accentColor())
+                "dangerAction" -> view.setTextColor(dangerColor())
+                "chip" -> view.setTextColor(secondaryTextColor())
+                "status" -> view.setTextColor(if (isRecording) recordColor() else secondaryTextColor())
+            }
+        }
+        if (view is EditText && view.tag == "input") {
+            view.setTextColor(primaryTextColor())
+            view.setHintTextColor(secondaryTextColor())
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) applyThemeToView(view.getChildAt(i))
+        }
     }
 
     private fun dialogBuilder(): AlertDialog.Builder = AlertDialog.Builder(
@@ -797,16 +872,26 @@ class MainActivity : Activity() {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        tag = "surface"
         background = rounded(surfaceColor(), 20, borderColor())
         setPadding(dp(14), dp(14), dp(14), dp(14))
     }
     private fun sectionTitle(text: String) = label(text, 16f, Color.rgb(36, 51, 76), true).apply { setPadding(0, 0, 0, dp(10)) }
     private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         this.text = text; textSize = size; setTextColor(color); gravity = Gravity.CENTER_VERTICAL
+        tag = when {
+            color == accentColor() -> "textAccent"
+            color == recordColor() -> "textRecord"
+            color == dangerColor() -> "textDanger"
+            color == Color.WHITE -> "textOnAccent"
+            bold || size >= 15f -> "textPrimary"
+            else -> "textSecondary"
+        }
         if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
     private fun editField(hintText: String, multiline: Boolean) = EditText(this).apply {
         hint = hintText; textSize = 14f; setTextColor(primaryTextColor()); setHintTextColor(secondaryTextColor())
+        tag = "input"
         background = rounded(controlColor(), 13, borderColor()); setPadding(dp(12), dp(9), dp(12), dp(9))
         layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.RIGHT or (if (multiline) Gravity.TOP else Gravity.CENTER_VERTICAL)
         if (multiline) { minLines = 2; maxLines = 4; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
@@ -814,10 +899,12 @@ class MainActivity : Activity() {
     }
     private fun action(text: String, bg: Int, fg: Int, onClick: () -> Unit) = TextView(this).apply {
         this.text = text; textSize = 14f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        tag = "smallAction"
         setTextColor(fg); background = rounded(bg, 15); isClickable = true; isFocusable = true; setOnClickListener { onClick() }
     }
     private fun smallAction(symbol: String, bg: Int, fg: Int, description: String, onClick: () -> Unit) = TextView(this).apply {
         text = symbol; textSize = 17f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        tag = if (description == "Delete") "dangerAction" else "smallAction"
         setTextColor(fg); background = rounded(bg, 11); isClickable = true; isFocusable = true
         contentDescription = description
         if (Build.VERSION.SDK_INT >= 26) tooltipText = description
@@ -826,6 +913,11 @@ class MainActivity : Activity() {
     private fun iconAction(symbol: String, bg: Int, fg: Int, size: Int, description: String, onClick: () -> Unit) = TextView(this).apply {
         text = symbol; textSize = if (size >= 68) 27f else 19f
         typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        tag = when {
+            description == "Start a new recording" -> "recordAction"
+            description == "Pause playback" -> "playbackAction"
+            else -> "iconButton"
+        }
         setTextColor(fg); background = rounded(bg, if (size >= 68) 30 else 16)
         isClickable = true; isFocusable = true; contentDescription = description
         if (Build.VERSION.SDK_INT >= 26) tooltipText = description
@@ -848,16 +940,37 @@ class MainActivity : Activity() {
 }
 
 private class WaveformView(context: Context, waveColor: Int) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = waveColor; strokeWidth = 4.5f; strokeCap = Paint.Cap.ROUND }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = waveColor; strokeWidth = 4f; strokeCap = Paint.Cap.ROUND
+    }
+    private val history = FloatArray(44) { 0.02f }
     var isActive: Boolean = false
+
+    fun setWaveColor(color: Int) {
+        paint.color = color
+        invalidate()
+    }
+
+    fun setLevel(level: Float) {
+        val value = if (isActive) level.coerceIn(0f, 1f) else 0f
+        for (i in 0 until history.lastIndex) history[i] = history[i + 1]
+        history[history.lastIndex] = value
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val count = 40; val spacing = width.toFloat() / (count + 1); val center = height / 2f
-        val time = SystemClock.uptimeMillis() / 260.0
-        for (i in 0 until count) {
-            val bar = (if (isActive) 7.0 + (sin(time + i * 0.73) * 0.5 + 0.5) * 21.0 else (5 + (i % 4) * 2).toDouble()).toFloat()
-            val x = spacing * (i + 1); canvas.drawLine(x, center - bar, x, center + bar, paint)
+        if (width == 0 || height == 0) return
+        val spacing = width.toFloat() / (history.size + 1)
+        val center = height / 2f
+        val maxHeight = height * 0.43f
+        for (i in history.indices) {
+            val amplitude = (maxHeight * (history[i] * 2.8f).coerceIn(0.025f, 1f))
+                .coerceAtLeast(dp(1))
+            val x = spacing * (i + 1)
+            canvas.drawLine(x, center - amplitude, x, center + amplitude, paint)
         }
-        if (isActive) postInvalidateDelayed(110)
     }
+
+    private fun dp(value: Int): Float = value * resources.displayMetrics.density
 }

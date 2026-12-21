@@ -516,8 +516,8 @@ class MainActivity : Activity() {
                 updateControls()
                 startService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_STOP))
             } else {
-                finishRequested = true; activeName = null; activeUri = null; isPaused = false
-                elapsedBeforeSegment = 0L; timer.text = "00:00"; recordStatus.text = "تم حفظ التسجيل في مكانه"
+                finishRequested = false; activeName = null; activeUri = null; isPaused = false
+                elapsedBeforeSegment = 0L; timer.text = "00:00"; recordStatus.text = "READY"
                 updateControls(); refreshLibrary()
             }
         }
@@ -554,7 +554,7 @@ class MainActivity : Activity() {
             it.isFile && (it.name?.endsWith(".wav", true) == true || it.name?.endsWith(".aac", true) == true)
         } ?: emptyList())
             .sortedByDescending { it.lastModified() }.toMutableList()
-        countLabel.text = "${recordings.size} تسجيل"
+        countLabel.text = recordings.size.toString()
         library.removeAllViews()
         val q = if (::search.isInitialized) search.text.toString().trim().lowercase(Locale.getDefault()) else ""
         val shown = recordings.filter {
@@ -702,12 +702,14 @@ class MainActivity : Activity() {
         try {
             playbackBox.visibility = View.VISIBLE
             playbackTitle.text = displayTitle(doc.name ?: "")
-            playbackButton.text = "Ⅱ  إيقاف مؤقت"
+            playbackButton.text = "Ⅱ"
+            playbackButton.contentDescription = "Pause playback"
             val mp = MediaPlayer(); player = mp
             mp.setDataSource(this, doc.uri)
             mp.setOnPreparedListener {
                 playbackSeek.max = it.duration; playbackSeek.progress = 0; it.start()
-                playbackButton.text = "Ⅱ  إيقاف مؤقت"
+                playbackButton.text = "Ⅱ"
+                playbackButton.contentDescription = "Pause playback"
                 handler.removeCallbacks(progressTask); handler.post(progressTask)
             }
             mp.setOnCompletionListener { stopPlayer(); recordStatus.text = "انتهى تشغيل التسجيل" }
@@ -718,8 +720,18 @@ class MainActivity : Activity() {
 
     private fun togglePlayback() {
         val mp = player ?: return
-        try { if (mp.isPlaying) { mp.pause(); playbackButton.text = "▶  استكمال التشغيل" }
-            else { mp.start(); playbackButton.text = "Ⅱ  إيقاف مؤقت"; handler.post(progressTask) } } catch (_: Exception) {}
+        try {
+            if (mp.isPlaying) {
+                mp.pause()
+                playbackButton.text = "▶"
+                playbackButton.contentDescription = "Resume playback"
+            } else {
+                mp.start()
+                playbackButton.text = "Ⅱ"
+                playbackButton.contentDescription = "Pause playback"
+                handler.post(progressTask)
+            }
+        } catch (_: Exception) {}
     }
     private fun stopPlayer() {
         handler.removeCallbacks(progressTask); try { player?.release() } catch (_: Exception) {}
@@ -750,7 +762,7 @@ class MainActivity : Activity() {
     private fun recordColor() = if (darkMode) Color.rgb(245, 91, 103) else Color.rgb(220, 67, 78)
     private fun dangerColor() = if (darkMode) Color.rgb(255, 132, 139) else Color.rgb(188, 54, 62)
     private fun dangerSoftColor() = if (darkMode) Color.rgb(68, 37, 44) else Color.rgb(255, 235, 236)
-    private fun folderShortName(): String = rootFolder()?.name?.takeIf { it.isNotBlank() } ?: "▣  Choose folder"
+    private fun folderShortName(): String = "▣  " + (rootFolder()?.name?.takeIf { it.isNotBlank() } ?: "Choose folder")
 
     private fun applySystemBars() {
         window.statusBarColor = backgroundColor()

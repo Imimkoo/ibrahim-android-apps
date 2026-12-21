@@ -44,27 +44,29 @@ class MainActivity : Activity() {
     private lateinit var timer: TextView
     private lateinit var wave: WaveformView
     private lateinit var playbackBox: LinearLayout
-    private lateinit var playbackTitle: TextView
     private lateinit var playbackButton: TextView
     private lateinit var playbackClose: TextView
     private lateinit var playbackTimeLabel: TextView
     private lateinit var pauseCaption: TextView
+    private lateinit var detailsToggle: TextView
+    private lateinit var detailsFields: LinearLayout
     private lateinit var playbackSeek: SeekBar
     private lateinit var countLabel: TextView
     private lateinit var titleInput: EditText
     private lateinit var noteInput: EditText
     private lateinit var pauseButton: TextView
-    private lateinit var folderLabel: TextView
     private lateinit var formatBadge: TextView
     private lateinit var recordButton: TextView
     private lateinit var stopButton: TextView
-    private lateinit var themeButton: TextView
     private var darkMode = false
     private var inputLevel = 0f
     private var libraryRequest = 0
     private var libraryLoadError = false
     private var showAllRecordings = false
     private var pendingNewFile = false
+    private var detailsExpanded = false
+    private var activePlaybackUri: Uri? = null
+    private var isPlayerPrepared = false
     private var recordingSizes: Map<String, Long> = emptyMap()
     private var recordingDates: Map<String, Long> = emptyMap()
 
@@ -210,34 +212,6 @@ class MainActivity : Activity() {
         }
         rootScroll.addView(page); setContentView(rootScroll)
 
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        header.addView(label("◉", 23f, accentColor(), true).apply {
-            gravity = Gravity.CENTER; background = rounded(accentSoftColor(), 14); tag = "accentTile"
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
-        })
-        header.addView(label("صَوْت", 21f, primaryTextColor(), true).apply { setPadding(dp(10), 0, 0, 0) })
-        header.addView(label("IBRAHIM", 9f, secondaryTextColor(), true).apply {
-            letterSpacing = 0.12f; setPadding(dp(7), dp(5), 0, 0)
-        })
-        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        themeButton = iconAction(if (darkMode) "☀" else "☾", controlColor(), primaryTextColor(), 42, "تبديل الوضع الليلي والنهاري") { toggleTheme() }
-        header.addView(themeButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(8) })
-        header.addView(iconAction("⚙", controlColor(), primaryTextColor(), 42, "الإعدادات") { showSettingsDialog() },
-            LinearLayout.LayoutParams(dp(42), dp(42)))
-        page.addView(header)
-
-        folderLabel = label(folderShortName(), 11f, secondaryTextColor()).apply {
-            tag = "textSecondary"
-            setPadding(dp(4), dp(7), dp(4), dp(9)); maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            contentDescription = "مجلد حفظ التسجيلات"
-            setOnClickListener { chooseSaveFolder() }; isClickable = true; isFocusable = true
-        }
-        page.addView(folderLabel)
-
         val stage = card().apply {
             tag = "stage"
             setPadding(dp(18), dp(17), dp(18), dp(16))
@@ -253,9 +227,13 @@ class MainActivity : Activity() {
         formatBadge = label(formatShortLabel(), 10f, accentColor(), true).apply {
             tag = "formatBadge"
             background = rounded(accentSoftColor(), 30); setPadding(dp(10), dp(7), dp(10), dp(7))
-            contentDescription = "إعدادات صيغة التسجيل"; setOnClickListener { showSettingsDialog() }
+            contentDescription = "صيغة التسجيل"
         }
-        stageHeader.addView(formatBadge); stage.addView(stageHeader)
+        stageHeader.addView(formatBadge)
+        stageHeader.addView(iconAction("⚙", controlColor(), primaryTextColor(), 36, "إعدادات التسجيل") {
+            showSettingsDialog()
+        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(6) })
+        stage.addView(stageHeader)
 
         timer = TextView(this).apply {
             text = if (isRecording) formatTime(elapsedBeforeSegment + SystemClock.elapsedRealtime() - segmentStartedAt) else formatTime(elapsedBeforeSegment)
@@ -293,44 +271,28 @@ class MainActivity : Activity() {
         stopGroup.addView(stopButton, LinearLayout.LayoutParams(dp(44), dp(44)))
         stopGroup.addView(label("إنهاء", 9f, secondaryTextColor()).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
         controls.addView(stopGroup, LinearLayout.LayoutParams(0, -2, 1f))
-        stage.addView(controls); page.addView(stage)
+        stage.addView(controls)
 
-        val details = card().apply { setPadding(dp(12), dp(10), dp(12), dp(10)) }
-        titleInput = editField("اسم التسجيل (اختياري)", false).apply { textSize = 14f; minHeight = dp(44); setPadding(dp(12), dp(7), dp(12), dp(7)) }
-        noteInput = editField("ملاحظة (اختياري)", false).apply { textSize = 13f; minHeight = dp(42); setPadding(dp(12), dp(7), dp(12), dp(7)) }
-        details.addView(label("تفاصيل التسجيل", 11f, secondaryTextColor(), true).apply { setPadding(0, 0, 0, dp(6)) })
-        details.addView(titleInput, matchWrap())
-        details.addView(noteInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
-        page.addView(details, topMargin(10))
-
-        playbackBox = card().apply { visibility = View.GONE; setPadding(dp(13), dp(12), dp(13), dp(12)) }
-        val playbackHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        detailsToggle = action("＋ اسم وملحوظة (اختياري)", controlColor(), primaryTextColor()) {
+            detailsExpanded = !detailsExpanded
+            detailsFields.visibility = if (detailsExpanded) View.VISIBLE else View.GONE
+            detailsToggle.text = if (detailsExpanded) "− إخفاء التفاصيل" else "＋ اسم وملحوظة (اختياري)"
         }
-        playbackTitle = label("—", 13f, primaryTextColor(), true)
-        playbackHeader.addView(playbackTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        playbackButton = iconAction("Ⅱ", accentSoftColor(), accentColor(), 40, "إيقاف التشغيل") { togglePlayback() }
-        playbackHeader.addView(playbackButton, LinearLayout.LayoutParams(dp(40), dp(40)))
-        playbackClose = iconAction("×", controlColor(), primaryTextColor(), 40, "إغلاق المشغّل") { stopPlayer() }
-        playbackHeader.addView(playbackClose, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(7) })
-        playbackBox.addView(playbackHeader)
-        playbackSeek = SeekBar(this)
-        playbackSeek.progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
-        playbackSeek.thumbTintList = android.content.res.ColorStateList.valueOf(accentColor())
-        playbackSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) { try { player?.seekTo(progress) } catch (_: Exception) {}; updatePlaybackTime(progress.toLong(), playbackSeek.max.toLong()) }
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
-        playbackBox.addView(playbackSeek)
-        playbackTimeLabel = label("00:00 / 00:00", 10f, secondaryTextColor()).apply {
-            gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_LTR; setPadding(0, dp(2), 0, dp(1))
+        stage.addView(detailsToggle, topMargin(12))
+        detailsFields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
         }
-        playbackBox.addView(playbackTimeLabel)
-        page.addView(playbackBox, topMargin(10))
+        titleInput = editField("اسم التسجيل (اختياري)", false).apply {
+            textSize = 14f; minHeight = dp(44); setPadding(dp(12), dp(7), dp(12), dp(7))
+        }
+        noteInput = editField("ملاحظة (اختياري)", false).apply {
+            textSize = 13f; minHeight = dp(42); setPadding(dp(12), dp(7), dp(12), dp(7))
+        }
+        detailsFields.addView(titleInput, matchWrap())
+        detailsFields.addView(noteInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        stage.addView(detailsFields, topMargin(8))
+        page.addView(stage)
 
         val libraryCard = card().apply { setPadding(dp(13), dp(13), dp(13), dp(13)) }
         val libHeader = LinearLayout(this).apply {
@@ -350,7 +312,19 @@ class MainActivity : Activity() {
             textSize = 13f; minHeight = dp(42); setPadding(dp(11), dp(6), dp(11), dp(6))
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { showAllRecordings = false; renderLibrary() }
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    val query = s?.toString()?.trim()?.lowercase(Locale.getDefault()).orEmpty()
+                    val playingDoc = recordings.firstOrNull { it.uri == activePlaybackUri }
+                    if (playingDoc != null) {
+                        val n = playingDoc.name ?: ""
+                        val matches = displayTitle(n).lowercase(Locale.getDefault()).contains(query) ||
+                            displayNote(n).lowercase(Locale.getDefault()).contains(query) ||
+                            n.lowercase(Locale.getDefault()).contains(query)
+                        if (!matches) stopPlayer()
+                    }
+                    showAllRecordings = false
+                    renderLibrary()
+                }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
         }
@@ -383,7 +357,6 @@ class MainActivity : Activity() {
             if (!root.isDirectory || !root.canWrite()) throw IllegalStateException("اختر مجلدًا يمكن الكتابة بداخله")
             treeUri = uri
             prefs.edit().putString("save_tree_uri", uri.toString()).apply()
-            folderLabel.text = folderShortName()
             migrateLegacyRecordings(root)
             refreshLibrary()
             toast("تم اعتماد المجلد — التسجيلات الجديدة ستُحفظ فيه مباشرة")
@@ -449,9 +422,12 @@ class MainActivity : Activity() {
             controlColor(), primaryTextColor()) { chooseFormat() }, topMargin(8))
         if (selectedFormat() == "aac") box.addView(action("⌁   جودة الصوت: " + (selectedBitrate() / 1000) + " kbps",
             controlColor(), primaryTextColor()) { chooseQuality() }, topMargin(8))
-        box.addView(label("صَوْت  ·  إبراهيم", 10f, secondaryTextColor()).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2))
-        })
+        box.addView(action(if (darkMode) "☀  المظهر النهاري" else "☾  المظهر الليلي",
+            controlColor(), primaryTextColor()) {
+            dialog?.dismiss()
+            toggleTheme()
+            showSettingsDialog()
+        }, topMargin(8))
         dialog = dialogBuilder().setTitle("إعدادات التسجيل").setView(box).setPositiveButton("تم", null).create()
         dialog.show()
     }
@@ -503,7 +479,11 @@ class MainActivity : Activity() {
             .putString("note:$name", noteInput.text.toString().trim())
             .putString("format:$name", format).putInt("bitrate:$name", selectedBitrate())
             .putLong("elapsed:$name", 0L).apply()
-        titleInput.setText(""); noteInput.setText("")
+        titleInput.setText("")
+        noteInput.setText("")
+        detailsExpanded = false
+        detailsFields.visibility = View.GONE
+        detailsToggle.text = "＋ اسم وملحوظة (اختياري)"
         selected = doc
         beginCapture(doc, false)
     }
@@ -660,6 +640,7 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 if (request != libraryRequest || isFinishing || isDestroyed) return@runOnUiThread
+                if (activePlaybackUri != null && found.none { it.first.uri == activePlaybackUri }) stopPlayer()
                 recordings = found.map { it.first }.toMutableList()
                 recordingSizes = found.associate { it.first.uri.toString() to it.second }
                 recordingDates = found.associate { it.first.uri.toString() to it.third }
@@ -716,28 +697,38 @@ class MainActivity : Activity() {
         val fileSize = recordingSizes[fileKey] ?: 0L
         val fileDate = recordingDates[fileKey] ?: 0L
         val chosen = selected?.uri == doc.uri
+        val isThisPlaying = activePlaybackUri == doc.uri
         val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-            tag = if (chosen) "rowSelected" else "row"
-            background = rounded(if (chosen) selectedRowColor() else controlColor(), 17, borderColor())
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            tag = if (chosen || isThisPlaying) "rowSelected" else "row"
+            background = rounded(if (chosen || isThisPlaying) selectedRowColor() else controlColor(), 17, borderColor())
             setPadding(dp(11), dp(10), dp(11), dp(10))
-            setOnClickListener { selected = doc; playFile(doc); renderLibrary() }
+            setOnClickListener {
+                selected = doc
+                playFile(doc)
+            }
         }
         val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         val fileMark = label(if (name.endsWith(".aac", true)) "♫" else "▤", 18f, accentColor(), true).apply {
-            gravity = Gravity.CENTER; background = rounded(accentSoftColor(), 12); tag = "accentTile"
+            gravity = Gravity.CENTER
+            background = rounded(accentSoftColor(), 12)
+            tag = "accentTile"
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
         }
         top.addView(fileMark)
         val titleBlock = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(9), 0, 0, 0)
         }
         titleBlock.addView(label(displayTitle(name), 13f, primaryTextColor(), true).apply {
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         })
         val fmt = if (name.endsWith(".aac", true)) "AAC" else "WAV"
         val metadata = fmt + "  ·  " + formatDuration(doc, fileSize) + "  ·  " + formatSize(fileSize)
@@ -745,13 +736,74 @@ class MainActivity : Activity() {
         top.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(label(formatDate(fileDate), 9f, secondaryTextColor()))
         outer.addView(top)
+
         val note = displayNote(name)
         if (note.isNotBlank()) outer.addView(label(note, 10f, secondaryTextColor()).apply {
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, dp(7), 0, 0)
         })
+
+        if (isThisPlaying) {
+            playbackBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                tag = "inlinePlayer"
+                background = rounded(controlColor(), 15, borderColor())
+                setPadding(dp(8), dp(7), dp(8), dp(5))
+            }
+            val playerControls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            playbackButton = iconAction(
+                if (isPlayerPrepared && player?.isPlaying == true) "Ⅱ" else "▶",
+                accentSoftColor(), accentColor(), 38, "التحكم في التشغيل"
+            ) { togglePlayback() }.apply {
+                tag = "playbackAction"
+                background = rounded(accentSoftColor(), 15)
+            }
+            playerControls.addView(playbackButton, LinearLayout.LayoutParams(dp(38), dp(38)))
+            playbackSeek = SeekBar(this).apply {
+                max = if (isPlayerPrepared) player?.duration ?: 0 else 0
+                progress = if (isPlayerPrepared) player?.currentPosition ?: 0 else 0
+                progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
+                thumbTintList = android.content.res.ColorStateList.valueOf(accentColor())
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (fromUser) {
+                            try { if (isPlayerPrepared) player?.seekTo(progress) } catch (_: Exception) {}
+                            updatePlaybackTime(progress.toLong(), max.toLong())
+                        }
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            playerControls.addView(playbackSeek, LinearLayout.LayoutParams(0, dp(42), 1f))
+            playbackClose = iconAction("×", controlColor(), primaryTextColor(), 38, "إغلاق المشغّل") {
+                stopPlayer()
+            }
+            playerControls.addView(playbackClose, LinearLayout.LayoutParams(dp(38), dp(38)))
+            playbackBox.addView(playerControls)
+            playbackTimeLabel = label(
+                if (isPlayerPrepared) formatTime(player?.currentPosition?.toLong() ?: 0L) +
+                    " / " + formatTime(player?.duration?.toLong() ?: 0L)
+                else "جارٍ تجهيز التسجيل…",
+                10f, secondaryTextColor()
+            ).apply {
+                gravity = Gravity.CENTER
+                textDirection = View.TEXT_DIRECTION_LTR
+                setPadding(0, dp(1), 0, 0)
+            }
+            playbackBox.addView(playbackTimeLabel)
+            outer.addView(playbackBox, topMargin(8))
+        }
+
         val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
         actions.addView(smallAction("↻", controlColor(), primaryTextColor(), "استكمال التسجيل") {
@@ -770,6 +822,7 @@ class MainActivity : Activity() {
 
     private fun editDetails(name: String) {
         val doc = findRecording(name) ?: return
+        if (activePlaybackUri == doc.uri) stopPlayer()
         if (activeUri == doc.uri && (isRecording || isPaused)) {
             toast("أنهِ التسجيل قبل تغيير اسم الملف"); return
         }
@@ -825,7 +878,7 @@ class MainActivity : Activity() {
         }
         dialogBuilder().setTitle("حذف التسجيل؟").setMessage("سيتم حذف «${displayTitle(name)}» نهائيًا من مجلد الملفات.")
             .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
-                if (selected?.uri == doc.uri) stopPlayer()
+                if (activePlaybackUri == doc.uri || selected?.uri == doc.uri) stopPlayer()
                 if (doc.delete()) {
                     prefs.edit().remove("title:$name").remove("note:$name").remove("format:$name")
                         .remove("bitrate:$name").remove("elapsed:$name").apply()
@@ -836,31 +889,64 @@ class MainActivity : Activity() {
     }
 
     private fun playFile(doc: DocumentFile) {
-        if (isRecording || isPaused) { toast("أنه التسجيل الحالي أولًا قبل تشغيل ملف"); return }
+        if (isRecording || isPaused) {
+            toast("أنه التسجيل الحالي أولًا قبل تشغيل ملف")
+            return
+        }
+        if (activePlaybackUri == doc.uri && player != null) {
+            if (isPlayerPrepared) togglePlayback()
+            return
+        }
         stopPlayer()
+        selected = doc
+        activePlaybackUri = doc.uri
+        renderLibrary()
+        if (!::playbackSeek.isInitialized || !::playbackBox.isInitialized) {
+            activePlaybackUri = null
+            toast("تعذّر فتح مشغّل التسجيل")
+            return
+        }
         try {
-            playbackBox.visibility = View.VISIBLE
-            playbackBox.post { rootScroll.smoothScrollTo(0, playbackBox.top) }
-            playbackTitle.text = displayTitle(doc.name ?: "")
-            playbackButton.text = "Ⅱ"
-            playbackButton.contentDescription = "إيقاف التشغيل"
-            if (::playbackTimeLabel.isInitialized) playbackTimeLabel.text = "00:00 / --:--"
-            val mp = MediaPlayer(); player = mp
+            val mp = MediaPlayer()
+            player = mp
+            isPlayerPrepared = false
             mp.setDataSource(this, doc.uri)
-            mp.setOnPreparedListener {
-                playbackSeek.max = it.duration; playbackSeek.progress = 0; updatePlaybackTime(0L, it.duration.toLong()); it.start()
+            mp.setOnPreparedListener { prepared ->
+                if (player !== mp || activePlaybackUri != doc.uri) {
+                    try { prepared.release() } catch (_: Exception) {}
+                    return@setOnPreparedListener
+                }
+                isPlayerPrepared = true
+                playbackSeek.max = prepared.duration
+                playbackSeek.progress = 0
+                updatePlaybackTime(0L, prepared.duration.toLong())
                 playbackButton.text = "Ⅱ"
                 playbackButton.contentDescription = "إيقاف التشغيل"
-                handler.removeCallbacks(progressTask); handler.post(progressTask)
+                prepared.start()
+                handler.removeCallbacks(progressTask)
+                handler.post(progressTask)
             }
-            mp.setOnCompletionListener { stopPlayer(); recordStatus.text = "انتهى تشغيل التسجيل" }
-            mp.setOnErrorListener { _, _, _ -> stopPlayer(); toast("تعذّر تشغيل هذا التسجيل"); true }
-            mp.prepareAsync(); recordStatus.text = "جارٍ تجهيز التسجيل للتشغيل…"
-        } catch (_: Exception) { stopPlayer(); toast("تعذّر تشغيل الملف") }
+            mp.setOnCompletionListener {
+                if (player === mp) {
+                    stopPlayer()
+                    recordStatus.text = "انتهى تشغيل التسجيل"
+                }
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                if (player === mp) stopPlayer()
+                toast("تعذّر تشغيل هذا التسجيل")
+                true
+            }
+            mp.prepareAsync()
+        } catch (_: Exception) {
+            stopPlayer()
+            toast("تعذّر تشغيل الملف")
+        }
     }
 
     private fun togglePlayback() {
         val mp = player ?: return
+        if (!isPlayerPrepared) return
         try {
             if (mp.isPlaying) {
                 mp.pause()
@@ -871,21 +957,29 @@ class MainActivity : Activity() {
                 mp.start()
                 playbackButton.text = "Ⅱ"
                 playbackButton.contentDescription = "إيقاف التشغيل"
+                handler.removeCallbacks(progressTask)
                 handler.post(progressTask)
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            toast("تعذّر التحكم في تشغيل التسجيل")
+        }
     }
+
     private fun stopPlayer() {
         handler.removeCallbacks(progressTask)
         try { player?.release() } catch (_: Exception) {}
         player = null
+        isPlayerPrepared = false
+        activePlaybackUri = null
         if (::playbackBox.isInitialized) playbackBox.visibility = View.GONE
         if (::playbackSeek.isInitialized) playbackSeek.progress = 0
         if (::playbackTimeLabel.isInitialized) playbackTimeLabel.text = "00:00 / 00:00"
     }
 
     private fun updatePlaybackTime(positionMs: Long, durationMs: Long) {
-        if (::playbackTimeLabel.isInitialized) playbackTimeLabel.text = "${formatTime(positionMs)} / ${formatTime(durationMs)}"
+        if (::playbackTimeLabel.isInitialized) {
+            playbackTimeLabel.text = "${formatTime(positionMs)} / ${formatTime(durationMs)}"
+        }
     }
 
     private fun displayTitle(name: String): String = prefs.getString("title:$name", null)?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast(".")
@@ -927,12 +1021,12 @@ class MainActivity : Activity() {
         prefs.edit().putBoolean("dark_mode", darkMode).apply()
         applySystemBars()
         rootScroll.setBackgroundColor(backgroundColor())
-        themeButton.text = if (darkMode) "☀" else "☾"
-        themeButton.contentDescription = if (darkMode) "الوضع النهاري" else "الوضع الليلي"
         applyThemeToView(rootScroll)
         wave.setWaveColor(accentColor())
-        playbackSeek.progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
-        playbackSeek.thumbTintList = android.content.res.ColorStateList.valueOf(accentColor())
+        if (::playbackSeek.isInitialized) {
+            playbackSeek.progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            playbackSeek.thumbTintList = android.content.res.ColorStateList.valueOf(accentColor())
+        }
         updateFormatSummary()
         updateControls()
     }
@@ -945,6 +1039,7 @@ class MainActivity : Activity() {
             "rowSelected" -> view.background = rounded(selectedRowColor(), 17, borderColor())
             "accentTile" -> view.background = rounded(accentSoftColor(), 14)
             "formatBadge" -> view.background = rounded(accentSoftColor(), 30)
+            "inlinePlayer" -> view.background = rounded(controlColor(), 15, borderColor())
             "chip" -> view.background = rounded(controlColor(), 30)
             "input" -> view.background = rounded(controlColor(), 13, borderColor())
             "iconButton" -> view.background = rounded(controlColor(), 16)

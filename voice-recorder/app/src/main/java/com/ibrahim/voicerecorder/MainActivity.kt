@@ -67,6 +67,9 @@ class MainActivity : Activity() {
     private var detailsExpanded = false
     private var activePlaybackUri: Uri? = null
     private var isPlayerPrepared = false
+    private var preloadedPlayer: MediaPlayer? = null
+    private var preloadedUri: Uri? = null
+    private var preloadedReady = false
     private var recordingSizes: Map<String, Long> = emptyMap()
     private var recordingDates: Map<String, Long> = emptyMap()
 
@@ -237,7 +240,8 @@ class MainActivity : Activity() {
 
         timer = TextView(this).apply {
             text = if (isRecording) formatTime(elapsedBeforeSegment + SystemClock.elapsedRealtime() - segmentStartedAt) else formatTime(elapsedBeforeSegment)
-            textSize = 44f; setTextColor(primaryTextColor())
+            textSize = 44f; setTextColor(if (darkMode) Color.WHITE else primaryTextColor())
+            tag = "recordTimer"
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER; letterSpacing = 0.02f
             setPadding(0, dp(5), 0, dp(6))
@@ -474,7 +478,7 @@ class MainActivity : Activity() {
         val doc = root.createFile(mime, name)
         if (doc == null) { toast("لم يمكن إنشاء الملف في المجلد المختار"); return }
         val enteredTitle = titleInput.text.toString().trim()
-        val suggested = "تسجيل " + SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date())
+        val suggested = "تسجيل " + SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date())
         prefs.edit().putString("title:$name", enteredTitle.ifBlank { suggested })
             .putString("note:$name", noteInput.text.toString().trim())
             .putString("format:$name", format).putInt("bitrate:$name", selectedBitrate())
@@ -490,6 +494,7 @@ class MainActivity : Activity() {
 
     private fun beginCapture(doc: DocumentFile, continuing: Boolean) {
         if (player != null) stopPlayer()
+        releasePreloadedPlayer()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pendingStart = Pair(doc.name ?: "recording.wav", doc.uri)
             pendingNewFile = !continuing
@@ -647,6 +652,7 @@ class MainActivity : Activity() {
                 libraryLoadError = failed
                 countLabel.text = recordings.size.toString()
                 renderLibrary()
+                if (!isRecording && !isPaused) preloadLatestRecording()
             }
         }, "Sawt-Library-Scan").start()
     }
@@ -784,6 +790,8 @@ class MainActivity : Activity() {
             playerControls.addView(playbackSeek, LinearLayout.LayoutParams(0, dp(42), 1f))
             playbackClose = iconAction("×", controlColor(), primaryTextColor(), 38, "إغلاق المشغّل") {
                 stopPlayer()
+                renderLibrary()
+                preloadLatestRecording()
             }
             playerControls.addView(playbackClose, LinearLayout.LayoutParams(dp(38), dp(38)))
             playbackBox.addView(playerControls)
@@ -888,6 +896,84 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun preloadLatestRecording() {
+        if (isRecording || isPaused || player != null || preloadedPlayer != null) return
+        val latest = recordings.firstOrNull() ?: return
+        val uri = latest.uri
+        val mp = MediaPlayer()
+        preloadedPlayer = mp
+        preloadedUri = uri
+        preloadedReady = false
+        try {
+            configurePlaybackPlayer(mp, uri)
+            mp.setDataSource(this, uri)
+            mp.prepareAsync()
+        } catch (_: Exception) {
+            if (preloadedPlayer === mp) releasePreloadedPlayer()
+            else try { mp.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun releasePreloadedPlayer() {
+        val cached = preloadedPlayer
+        preloadedPlayer = null
+        preloadedUri = null
+        preloadedReady = false
+        try { cached?.release() } catch (_: Exception) {}
+    }
+
+    private fun configurePlaybackPlayer(mp: MediaPlayer, uri: Uri) {
+        mp.setOnPreparedListener { prepared ->
+            if (preloadedPlayer === mp) preloadedReady = true
+            if (player === mp && activePlaybackUri == uri) {
+                onPlaybackPrepared(prepared, uri)
+            } else if (preloadedPlayer !== mp) {
+                try { prepared.release() } catch (_: Exception) {}
+            }
+        }
+        mp.setOnCompletionListener {
+            if (player === mp && activePlaybackUri == uri) {
+                stopPlayer()
+                renderLibrary()
+                preloadLatestRecording()
+                recordStatus.text = "انتهى تشغيل التسجيل"
+            }
+        }
+        mp.setOnErrorListener { failed, _, _ ->
+            if (player === failed && activePlaybackUri == uri) {
+                stopPlayer()
+                renderLibrary()
+                toast("تعذّر تشغيل هذا التسجيل")
+            } else if (preloadedPlayer === failed) {
+                releasePreloadedPlayer()
+            }
+            true
+        }
+    }
+
+    private fun onPlaybackPrepared(prepared: MediaPlayer, uri: Uri) {
+        if (player !== prepared || activePlaybackUri != uri || isFinishing || isDestroyed) return
+        isPlayerPrepared = true
+        if (::playbackSeek.isInitialized) {
+            playbackSeek.max = prepared.duration
+            playbackSeek.progress = prepared.currentPosition
+        }
+        updatePlaybackTime(prepared.currentPosition.toLong(), prepared.duration.toLong())
+        if (::playbackButton.isInitialized) {
+            playbackButton.text = "Ⅱ"
+            playbackButton.contentDescription = "إيقاف التشغيل"
+        }
+        try {
+            prepared.start()
+            handler.removeCallbacks(progressTask)
+            handler.post(progressTask)
+        } catch (_: Exception) {
+            stopPlayer()
+            renderLibrary()
+            toast("تعذّر بدء تشغيل التسجيل")
+        }
+    }
+
     private fun playFile(doc: DocumentFile) {
         if (isRecording || isPaused) {
             toast("أنه التسجيل الحالي أولًا قبل تشغيل ملف")
@@ -897,49 +983,44 @@ class MainActivity : Activity() {
             if (isPlayerPrepared) togglePlayback()
             return
         }
+
         stopPlayer()
         selected = doc
         activePlaybackUri = doc.uri
         renderLibrary()
+
         if (!::playbackSeek.isInitialized || !::playbackBox.isInitialized) {
             activePlaybackUri = null
             toast("تعذّر فتح مشغّل التسجيل")
             return
         }
+
+        val cached = preloadedPlayer
+        val useCache = cached != null && preloadedUri == doc.uri
+        if (useCache) {
+            player = cached
+            isPlayerPrepared = preloadedReady
+            preloadedPlayer = null
+            preloadedUri = null
+            preloadedReady = false
+            if (isPlayerPrepared && cached != null) {
+                onPlaybackPrepared(cached, doc.uri)
+            }
+            return
+        }
+
+        // Release an unrelated preloaded file so only one decoder is kept alive.
+        releasePreloadedPlayer()
         try {
             val mp = MediaPlayer()
             player = mp
             isPlayerPrepared = false
+            configurePlaybackPlayer(mp, doc.uri)
             mp.setDataSource(this, doc.uri)
-            mp.setOnPreparedListener { prepared ->
-                if (player !== mp || activePlaybackUri != doc.uri) {
-                    try { prepared.release() } catch (_: Exception) {}
-                    return@setOnPreparedListener
-                }
-                isPlayerPrepared = true
-                playbackSeek.max = prepared.duration
-                playbackSeek.progress = 0
-                updatePlaybackTime(0L, prepared.duration.toLong())
-                playbackButton.text = "Ⅱ"
-                playbackButton.contentDescription = "إيقاف التشغيل"
-                prepared.start()
-                handler.removeCallbacks(progressTask)
-                handler.post(progressTask)
-            }
-            mp.setOnCompletionListener {
-                if (player === mp) {
-                    stopPlayer()
-                    recordStatus.text = "انتهى تشغيل التسجيل"
-                }
-            }
-            mp.setOnErrorListener { _, _, _ ->
-                if (player === mp) stopPlayer()
-                toast("تعذّر تشغيل هذا التسجيل")
-                true
-            }
             mp.prepareAsync()
         } catch (_: Exception) {
             stopPlayer()
+            renderLibrary()
             toast("تعذّر تشغيل الملف")
         }
     }
@@ -992,7 +1073,7 @@ class MainActivity : Activity() {
     }
     private fun formatSize(bytes: Long): String = if (bytes < 1024L * 1024L) String.format(Locale.US, "%.0f KB", bytes / 1024.0)
         else String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-    private fun formatDate(timestamp: Long): String = SimpleDateFormat("dd/MM  HH:mm", Locale.getDefault()).format(Date(timestamp))
+    private fun formatDate(timestamp: Long): String = SimpleDateFormat("dd/MM/yyyy  HH:mm", Locale.getDefault()).format(Date(timestamp))
 
     private fun backgroundColor() = if (darkMode) Color.rgb(12, 17, 27) else Color.rgb(245, 247, 251)
     private fun surfaceColor() = if (darkMode) Color.rgb(23, 30, 43) else Color.WHITE
@@ -1029,6 +1110,7 @@ class MainActivity : Activity() {
         }
         updateFormatSummary()
         updateControls()
+        if (::timer.isInitialized) timer.setTextColor(if (darkMode) Color.WHITE else primaryTextColor())
     }
 
     private fun applyThemeToView(view: View) {
@@ -1061,6 +1143,7 @@ class MainActivity : Activity() {
                 "dangerAction" -> view.setTextColor(dangerColor())
                 "chip" -> view.setTextColor(secondaryTextColor())
                 "status" -> view.setTextColor(if (isRecording) recordColor() else secondaryTextColor())
+                "recordTimer" -> view.setTextColor(if (darkMode) Color.WHITE else primaryTextColor())
             }
         }
         if (view is EditText && view.tag == "input") {
@@ -1143,7 +1226,10 @@ class MainActivity : Activity() {
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
     override fun onDestroy() {
-        handler.removeCallbacks(progressTask); stopPlayer(); super.onDestroy()
+        handler.removeCallbacks(progressTask)
+        stopPlayer()
+        releasePreloadedPlayer()
+        super.onDestroy()
     }
 }
 

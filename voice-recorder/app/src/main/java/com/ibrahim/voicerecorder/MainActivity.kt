@@ -22,13 +22,10 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
@@ -54,10 +51,11 @@ class MainActivity : Activity() {
     private lateinit var noteInput: EditText
     private lateinit var pauseButton: TextView
     private lateinit var folderLabel: TextView
-    private lateinit var formatSpinner: Spinner
-    private lateinit var qualitySpinner: Spinner
-    private lateinit var formatHint: TextView
     private lateinit var formatBadge: TextView
+    private lateinit var recordButton: TextView
+    private lateinit var stopButton: TextView
+    private lateinit var themeButton: TextView
+    private var darkMode = false
 
     private var treeUri: Uri? = null
     private val PICK_SAVE_FOLDER = 72
@@ -151,9 +149,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         treeUri = prefs.getString("save_tree_uri", null)?.let(Uri::parse)
-        window.statusBarColor = Color.rgb(246, 248, 252)
-        window.navigationBarColor = Color.WHITE
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        darkMode = prefs.getBoolean("dark_mode", false)
+        applySystemBars()
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         buildScreen()
         treeUri?.let { uri -> DocumentFile.fromTreeUri(this, uri)?.let { root -> migrateLegacyRecordings(root) } }
@@ -178,127 +175,134 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
-        val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(246, 248, 252)); isFillViewport = true }
+        val scroll = ScrollView(this).apply { setBackgroundColor(backgroundColor()); isFillViewport = true }
         page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(18), dp(20), dp(18), dp(28))
+            setPadding(dp(16), dp(12), dp(16), dp(26))
         }
         scroll.addView(page); setContentView(scroll)
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        header.addView(label("صَوْت", 25f, Color.rgb(28, 44, 75), true))
-        header.addView(label("مسجّل صوتي", 18f, Color.rgb(28, 44, 75), true).apply { setPadding(dp(10), 0, 0, 0) })
-        header.addView(label("يعمل دون إنترنت", 12f, Color.rgb(27, 132, 101), true).apply {
-            background = rounded(Color.rgb(226, 245, 238), 30); setPadding(dp(10), dp(7), dp(10), dp(7))
-        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        header.addView(label("◉", 23f, accentColor(), true).apply {
+            gravity = Gravity.CENTER; background = rounded(accentSoftColor(), 14)
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+        })
+        header.addView(label("صَوْت", 21f, primaryTextColor(), true).apply { setPadding(dp(10), 0, 0, 0) })
+        header.addView(label("IBRAHIM", 9f, secondaryTextColor(), true).apply {
+            letterSpacing = 0.12f; setPadding(dp(7), dp(5), 0, 0)
+        })
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        themeButton = iconAction(if (darkMode) "☀" else "☾", controlColor(), primaryTextColor(), 42, "Toggle dark mode") { toggleTheme() }
+        header.addView(themeButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(8) })
+        header.addView(iconAction("⚙", controlColor(), primaryTextColor(), 42, "Settings") { showSettingsDialog() },
+            LinearLayout.LayoutParams(dp(42), dp(42)))
         page.addView(header)
-        page.addView(label("تسجيلاتك في مكان واحد — من غير نسخ مكررة", 13f, Color.rgb(105, 117, 137)).apply { setPadding(0, dp(5), 0, dp(8)) })
 
-        val settings = card()
-        settings.addView(sectionTitle("مكان حفظ التسجيلات"))
-        folderLabel = label(saveFolderDescription(), 12f, Color.rgb(105, 117, 137)).apply { setPadding(0, 0, 0, dp(8)) }
-        settings.addView(folderLabel)
-        settings.addView(action("اختيار مجلد التسجيلات", Color.rgb(232, 238, 247), Color.rgb(32, 54, 85)) { chooseSaveFolder() }, matchWrap())
-        settings.addView(action("عن التطبيق وصانعه", Color.rgb(232, 238, 247), Color.rgb(32, 54, 85)) { showAbout() }, topMargin(8))
-        page.addView(settings, topMargin(8))
-
-        val encoding = card()
-        encoding.addView(sectionTitle("صيغة وجودة التسجيل"))
-        encoding.addView(label("اختر صيغة مناسبة للمساحة وجودة الصوت", 12f, Color.rgb(105, 117, 137)))
-        formatSpinner = Spinner(this)
-        val formatAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item,
-            listOf("AAC مضغوط — مساحة أقل", "WAV خام — حجم أكبر"))
-        formatAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        formatSpinner.adapter = formatAdapter
-        formatSpinner.setSelection(if (prefs.getString("record_format", "aac") == "wav") 1 else 0)
-        encoding.addView(formatSpinner, topMargin(6))
-        encoding.addView(label("مستوى جودة AAC", 13f, Color.rgb(44, 59, 83), true).apply { setPadding(0, dp(10), 0, 0) })
-        qualitySpinner = Spinner(this)
-        val qualityAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item,
-            listOf("64 kbps — توفير أعلى", "96 kbps — متوازن", "128 kbps — جودة أعلى"))
-        qualityAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        qualitySpinner.adapter = qualityAdapter
-        val savedBitrate = prefs.getInt("aac_bitrate", 96000)
-        qualitySpinner.setSelection(when (savedBitrate) { 64000 -> 0; 128000 -> 2; else -> 1 })
-        encoding.addView(qualitySpinner, topMargin(4))
-        formatHint = label("", 12f, Color.rgb(27, 132, 101)).apply { setPadding(0, dp(8), 0, 0) }
-        encoding.addView(formatHint)
-        val selectionListener = object : AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                updateFormatSummary()
-            }
+        folderLabel = label(folderShortName(), 11f, secondaryTextColor()).apply {
+            setPadding(dp(4), dp(7), dp(4), dp(9)); maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            contentDescription = "Recording folder"
+            setOnClickListener { chooseSaveFolder() }; isClickable = true; isFocusable = true
         }
-        formatSpinner.onItemSelectedListener = selectionListener
-        qualitySpinner.onItemSelectedListener = selectionListener
-        page.addView(encoding, topMargin(10))
+        page.addView(folderLabel)
 
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(25, 43, 75), Color.rgb(39, 64, 101))).apply { cornerRadius = dp(24).toFloat() }
-            setPadding(dp(20), dp(18), dp(20), dp(18))
+        val stage = card().apply {
+            setPadding(dp(18), dp(17), dp(18), dp(16))
+            background = rounded(stageColor(), 25, borderColor())
         }
-        hero.addView(label("مساحة التسجيل", 14f, Color.rgb(198, 213, 233), true))
-        recordStatus = label("اختر مجلدًا لبدء التسجيل", 14f, Color.WHITE).apply { setPadding(0, dp(10), 0, 0) }
-        hero.addView(recordStatus)
+        val stageHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        recordStatus = label(if (isRecording) "●  REC" else if (isPaused) "Ⅱ  PAUSED" else "READY",
+            11f, if (isRecording) recordColor() else secondaryTextColor(), true)
+        stageHeader.addView(recordStatus, LinearLayout.LayoutParams(0, -2, 1f))
+        formatBadge = label(formatShortLabel(), 10f, accentColor(), true).apply {
+            background = rounded(accentSoftColor(), 30); setPadding(dp(10), dp(7), dp(10), dp(7))
+            contentDescription = "Recording format settings"; setOnClickListener { showSettingsDialog() }
+        }
+        stageHeader.addView(formatBadge); stage.addView(stageHeader)
+
         timer = TextView(this).apply {
-            text = "00:00"; textSize = 42f; setTextColor(Color.WHITE)
+            text = if (isRecording) formatTime(elapsedBeforeSegment + SystemClock.elapsedRealtime() - segmentStartedAt) else formatTime(elapsedBeforeSegment)
+            textSize = 48f; setTextColor(primaryTextColor())
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(6))
+            gravity = Gravity.CENTER; letterSpacing = 0.02f
+            setPadding(0, dp(20), 0, dp(8))
         }
-        hero.addView(timer)
-        wave = WaveformView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(54)) }
-        hero.addView(wave)
-        formatBadge = label("AAC • تسجيل مضغوط", 12f, Color.rgb(190, 205, 226)).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }
-        hero.addView(formatBadge)
-        page.addView(hero)
-        updateFormatSummary()
+        stage.addView(timer)
+        wave = WaveformView(this, accentColor()).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(38)); isActive = isRecording
+        }
+        stage.addView(wave)
 
-        val details = card()
-        details.addView(sectionTitle("تفاصيل التسجيل الجديد"))
-        titleInput = editField("اسم التسجيل — مثال: اجتماع العمل", false)
-        noteInput = editField("اكتب ملحوظة تساعدك تفتكر محتوى التسجيل…", true)
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR; setPadding(0, dp(14), 0, 0)
+        }
+        pauseButton = iconAction(if (isPaused) "▶" else "Ⅱ", controlColor(), primaryTextColor(), 52,
+            if (isPaused) "Resume recording" else "Pause recording") { togglePause() }
+        controls.addView(pauseButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(20) })
+        recordButton = iconAction("●", recordColor(), Color.WHITE, 72, "Start a new recording") { startNewRecording() }
+        controls.addView(recordButton, LinearLayout.LayoutParams(dp(72), dp(72)))
+        stopButton = iconAction("■", controlColor(), primaryTextColor(), 52, "Finish recording") { stopCapture() }
+        controls.addView(stopButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(20) })
+        stage.addView(controls); page.addView(stage)
+
+        val details = card().apply { setPadding(dp(12), dp(10), dp(12), dp(10)) }
+        titleInput = editField("Name", false).apply { textSize = 14f; minHeight = dp(44); setPadding(dp(12), dp(7), dp(12), dp(7)) }
+        noteInput = editField("Note (optional)", false).apply { textSize = 13f; minHeight = dp(42); setPadding(dp(12), dp(7), dp(12), dp(7)) }
         details.addView(titleInput, matchWrap())
-        details.addView(noteInput, LinearLayout.LayoutParams(-1, dp(88)).apply { topMargin = dp(10) })
-        page.addView(details, topMargin(14))
+        details.addView(noteInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        page.addView(details, topMargin(10))
 
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER }
-        controls.addView(action("●  تسجيل جديد", Color.rgb(25, 145, 108), Color.WHITE) { startNewRecording() }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginEnd = dp(6) })
-        pauseButton = action("Ⅱ  إيقاف مؤقت", Color.rgb(232, 238, 247), Color.rgb(32, 54, 85)) { togglePause() }
-        controls.addView(pauseButton, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(6) })
-        page.addView(controls, topMargin(12))
-        page.addView(action("■  إنهاء وحفظ التسجيل", Color.rgb(255, 236, 235), Color.rgb(179, 59, 54)) { stopCapture() }, topMargin(8))
-
-        playbackBox = card().apply { visibility = View.GONE }
-        playbackBox.addView(sectionTitle("مشغّل التسجيل"))
-        playbackTitle = label("—", 14f, Color.rgb(44, 59, 83), true); playbackBox.addView(playbackTitle)
+        playbackBox = card().apply { visibility = View.GONE; setPadding(dp(13), dp(12), dp(13), dp(12)) }
+        val playbackHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        playbackTitle = label("—", 13f, primaryTextColor(), true)
+        playbackHeader.addView(playbackTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        playbackButton = iconAction("Ⅱ", accentSoftColor(), accentColor(), 42, "Pause playback") { togglePlayback() }
+        playbackHeader.addView(playbackButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        playbackBox.addView(playbackHeader)
         playbackSeek = SeekBar(this)
+        playbackSeek.progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
+        playbackSeek.thumbTintList = android.content.res.ColorStateList.valueOf(accentColor())
         playbackSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { if (fromUser) try { player?.seekTo(progress) } catch (_: Exception) {} }
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) try { player?.seekTo(progress) } catch (_: Exception) {}
+            }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
-        playbackBox.addView(playbackSeek)
-        playbackButton = action("Ⅱ  إيقاف مؤقت", Color.rgb(232, 238, 247), Color.rgb(32, 54, 85)) { togglePlayback() }
-        playbackBox.addView(playbackButton, matchWrap()); page.addView(playbackBox, topMargin(14))
+        playbackBox.addView(playbackSeek); page.addView(playbackBox, topMargin(10))
 
-        val libraryCard = card()
-        val libHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        libHeader.addView(sectionTitle("مكتبة التسجيلات"), LinearLayout.LayoutParams(0, -2, 1f))
-        countLabel = label("0 تسجيل", 12f, Color.rgb(27, 132, 101), true); libHeader.addView(countLabel); libraryCard.addView(libHeader)
-        search = editField("ابحث بالاسم أو الملحوظة", false).apply {
+        val libraryCard = card().apply { setPadding(dp(13), dp(13), dp(13), dp(13)) }
+        val libHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        libHeader.addView(label("Library", 16f, primaryTextColor(), true), LinearLayout.LayoutParams(0, -2, 1f))
+        countLabel = label("0", 11f, secondaryTextColor(), true).apply {
+            background = rounded(controlColor(), 30); setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+        libHeader.addView(countLabel); libraryCard.addView(libHeader)
+        search = editField("⌕   Search", false).apply {
+            textSize = 13f; minHeight = dp(42); setPadding(dp(11), dp(6), dp(11), dp(6))
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshLibrary() }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
         }
-        libraryCard.addView(search, topMargin(12))
+        libraryCard.addView(search, topMargin(10))
         library = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        libraryCard.addView(library, topMargin(8)); page.addView(libraryCard, topMargin(16))
-        page.addView(label("صوتك وملفاتك على جهازك — لا يتم رفعها لأي خادم.", 12f, Color.rgb(111, 122, 141)).apply {
-            gravity = Gravity.CENTER; setPadding(dp(8), dp(18), dp(8), dp(4))
-        })
+        libraryCard.addView(library, topMargin(7)); page.addView(libraryCard, topMargin(12))
     }
 
     private fun chooseSaveFolder() {
@@ -321,7 +325,7 @@ class MainActivity : Activity() {
             if (!root.isDirectory || !root.canWrite()) throw IllegalStateException("اختر مجلدًا يمكن الكتابة بداخله")
             treeUri = uri
             prefs.edit().putString("save_tree_uri", uri.toString()).apply()
-            folderLabel.text = saveFolderDescription()
+            folderLabel.text = folderShortName()
             migrateLegacyRecordings(root)
             refreshLibrary()
             toast("تم اعتماد المجلد — التسجيلات الجديدة ستُحفظ فيه مباشرة")
@@ -358,35 +362,60 @@ class MainActivity : Activity() {
     }
 
     private fun showAbout() {
-        AlertDialog.Builder(this).setTitle("صَوْت | من إبراهيم")
+        dialogBuilder().setTitle("صَوْت | من إبراهيم")
             .setMessage("مسجّل صوت عربي بسيط وعملي.\n\nصُنع بكل حب بواسطة إبراهيم.\n\n• التسجيل يُكتب مباشرة في مجلدك\n• المتابعة تكمل نفس الملف\n• لا يحتفظ التطبيق بنسخة صوتية ثانية")
             .setPositiveButton("تمام", null).show()
     }
 
-    private fun selectedFormat(): String = if (::formatSpinner.isInitialized && formatSpinner.selectedItemPosition == 1) "wav" else "aac"
-    private fun selectedBitrate(): Int = when (if (::qualitySpinner.isInitialized) qualitySpinner.selectedItemPosition else 1) {
-        0 -> 64000
-        2 -> 128000
-        else -> 96000
+    private fun selectedFormat(): String = prefs.getString("record_format", "aac") ?: "aac"
+    private fun selectedBitrate(): Int = prefs.getInt("aac_bitrate", 96000).let {
+        when (it) { 64000 -> 64000; 128000 -> 128000; else -> 96000 }
     }
+    private fun formatShortLabel(): String =
+        if (selectedFormat() == "aac") "AAC  ·  " + (selectedBitrate() / 1000) + " kbps" else "WAV"
     private fun updateFormatSummary() {
-        if (!::formatHint.isInitialized || !::formatBadge.isInitialized) return
-        val format = selectedFormat()
-        val bitrate = selectedBitrate()
-        prefs.edit().putString("record_format", format).putInt("aac_bitrate", bitrate).apply()
-        if (format == "aac") {
-            val size = bitrate * 60.0 / 8.0 / (1024.0 * 1024.0)
-            val quality = when (bitrate) { 64000 -> "اقتصادي"; 128000 -> "جودة أعلى"; else -> "متوازن" }
-            formatHint.text = "جودة " + quality + " — حوالي " + String.format(Locale.US, "%.1f", size) + " ميجابايت لكل دقيقة."
-            formatBadge.text = "AAC مضغوط • مساحة أقل • " + (bitrate / 1000) + " kbps"
-            qualitySpinner.visibility = View.VISIBLE
-        } else {
-            formatHint.text = "WAV خام — حوالي 5.3 ميجابايت لكل دقيقة."
-            formatBadge.text = "WAV خام • بدون ضغط • حجم أكبر"
-            qualitySpinner.visibility = View.GONE
+        if (::formatBadge.isInitialized) formatBadge.text = formatShortLabel()
+    }
+
+    private fun showSettingsDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(4), dp(8), dp(4), 0)
         }
-        formatSpinner.isEnabled = !isRecording && !isPaused
-        qualitySpinner.isEnabled = format == "aac" && !isRecording && !isPaused
+        var dialog: AlertDialog? = null
+        val folderButton = action("▣   " + folderShortName(), controlColor(), primaryTextColor()) {
+            dialog?.dismiss(); chooseSaveFolder()
+        }
+        box.addView(folderButton, matchWrap())
+        box.addView(action("◉   " + if (selectedFormat() == "aac") "AAC" else "WAV",
+            controlColor(), primaryTextColor()) { chooseFormat() }, topMargin(8))
+        box.addView(action("⌁   " + (selectedBitrate() / 1000) + " kbps",
+            controlColor(), primaryTextColor()) { chooseQuality() }, topMargin(8))
+        box.addView(label("صَوْت  ·  إبراهيم", 10f, secondaryTextColor()).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2))
+        })
+        dialog = dialogBuilder().setTitle("Settings").setView(box).setPositiveButton("Done", null).create()
+        dialog.show()
+    }
+
+    private fun chooseFormat() {
+        val choices = arrayOf("AAC  ·  Compressed", "WAV  ·  Uncompressed")
+        dialogBuilder().setTitle("Audio format")
+            .setSingleChoiceItems(choices, if (selectedFormat() == "wav") 1 else 0) { dialog, which ->
+                prefs.edit().putString("record_format", if (which == 0) "aac" else "wav").apply()
+                updateFormatSummary(); dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun chooseQuality() {
+        val rates = intArrayOf(64000, 96000, 128000)
+        val choices = arrayOf("64 kbps  ·  Smaller", "96 kbps  ·  Balanced", "128 kbps  ·  Higher quality")
+        val selectedIndex = when (selectedBitrate()) { 64000 -> 0; 128000 -> 2; else -> 1 }
+        dialogBuilder().setTitle("AAC quality")
+            .setSingleChoiceItems(choices, selectedIndex) { dialog, which ->
+                prefs.edit().putInt("aac_bitrate", rates[which]).apply()
+                updateFormatSummary(); dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun durationMs(doc: DocumentFile): Long {
@@ -496,10 +525,27 @@ class MainActivity : Activity() {
 
     private fun updateControls() {
         if (!::pauseButton.isInitialized) return
-        pauseButton.text = when { isRecording -> "Ⅱ  إيقاف مؤقت"; isPaused -> "▶  متابعة"; else -> "Ⅱ  إيقاف مؤقت" }
-        pauseButton.alpha = if (activeName == null) 0.55f else 1f
-        if (::formatSpinner.isInitialized) formatSpinner.isEnabled = !isRecording && !isPaused
-        if (::qualitySpinner.isInitialized) qualitySpinner.isEnabled = !isRecording && !isPaused && selectedFormat() == "aac"
+        pauseButton.text = if (isPaused) "▶" else "Ⅱ"
+        pauseButton.contentDescription = if (isPaused) "Resume recording" else "Pause recording"
+        pauseButton.alpha = if (activeName == null) 0.42f else 1f
+        pauseButton.isEnabled = activeName != null
+        val busy = isRecording || isPaused || finishRequested
+        if (::recordButton.isInitialized) {
+            recordButton.isEnabled = !busy && activeName == null
+            recordButton.alpha = if (busy || activeName != null) 0.4f else 1f
+        }
+        if (::stopButton.isInitialized) {
+            stopButton.isEnabled = busy
+            stopButton.alpha = if (busy) 1f else 0.4f
+        }
+        if (::recordStatus.isInitialized) {
+            recordStatus.text = when { isRecording -> "●  REC"; isPaused -> "Ⅱ  PAUSED"; else -> "READY" }
+            recordStatus.setTextColor(if (isRecording) recordColor() else secondaryTextColor())
+        }
+        if (::wave.isInitialized) {
+            wave.isActive = isRecording
+            wave.invalidate()
+        }
     }
 
     private fun refreshLibrary() {
@@ -528,33 +574,59 @@ class MainActivity : Activity() {
     }
 
     private fun recordingRow(doc: DocumentFile): View {
-        val name = doc.name ?: return label("ملف غير معروف", 12f, Color.GRAY)
+        val name = doc.name ?: return label("—", 12f, secondaryTextColor())
         val chosen = selected?.uri == doc.uri
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = rounded(if (chosen) Color.rgb(236, 245, 255) else Color.rgb(248, 250, 253), 16,
-                if (chosen) Color.rgb(83, 139, 204) else Color.rgb(232, 237, 245))
-            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(if (chosen) selectedRowColor() else controlColor(), 17, borderColor())
+            setPadding(dp(11), dp(10), dp(11), dp(10))
             setOnClickListener { selected = doc; refreshLibrary() }
         }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        top.addView(label(displayTitle(name), 15f, Color.rgb(36, 51, 76), true), LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(label(formatDuration(doc), 12f, Color.rgb(27, 132, 101), true).apply {
-            background = rounded(Color.rgb(225, 243, 236), 30); setPadding(dp(9), dp(5), dp(9), dp(5))
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val fileMark = label(if (name.endsWith(".aac", true)) "♫" else "▤", 18f, accentColor(), true).apply {
+            gravity = Gravity.CENTER; background = rounded(accentSoftColor(), 12)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+        }
+        top.addView(fileMark)
+        val titleBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(9), 0, 0, 0)
+        }
+        titleBlock.addView(label(displayTitle(name), 13f, primaryTextColor(), true).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         })
+        val fmt = if (name.endsWith(".aac", true)) "AAC" else "WAV"
+        val metadata = fmt + "  ·  " + formatDuration(doc) + "  ·  " + formatSize(doc.length())
+        titleBlock.addView(label(metadata, 10f, secondaryTextColor()).apply { setPadding(0, dp(4), 0, 0) })
+        top.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label(formatDate(doc.lastModified()), 9f, secondaryTextColor()))
         outer.addView(top)
-        val fmtLabel = if (name.endsWith(".aac", true)) "AAC مضغوط" else "WAV خام"
-        outer.addView(label("$fmtLabel  •  " + formatDate(doc.lastModified()) + "  •  " + formatSize(doc.length()), 11f, Color.rgb(120, 131, 149)).apply { setPadding(0, dp(5), 0, 0) })
         val note = displayNote(name)
-        if (note.isNotBlank()) outer.addView(label("ملحوظة: $note", 12f, Color.rgb(82, 96, 119)).apply { maxLines = 2; setPadding(0, dp(7), 0, 0) })
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL }
-        actions.addView(smallAction("▶ تشغيل", Color.rgb(25, 145, 108), Color.WHITE) { selected = doc; playFile(doc) }, weightParams())
-        actions.addView(smallAction("متابعة", Color.rgb(232, 238, 247), Color.rgb(35, 57, 87)) {
-            if (isRecording || isPaused) toast("أنهِ التسجيل الحالي أولًا") else { selected = doc; beginCapture(doc, true) }
-        }, weightParams())
-        actions.addView(smallAction("ملحوظة", Color.rgb(232, 238, 247), Color.rgb(35, 57, 87)) { editDetails(name) }, weightParams())
-        actions.addView(smallAction("حذف", Color.rgb(255, 236, 235), Color.rgb(179, 59, 54)) { confirmDelete(doc) }, weightParams())
-        outer.addView(actions, topMargin(10))
+        if (note.isNotBlank()) outer.addView(label(note, 10f, secondaryTextColor()).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(7), 0, 0)
+        })
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        actions.addView(smallAction("▶", controlColor(), primaryTextColor(), "Play") {
+            selected = doc; playFile(doc)
+        }, compactActionParams())
+        actions.addView(smallAction("↻", controlColor(), primaryTextColor(), "Continue") {
+            if (isRecording || isPaused) toast("Finish the current recording first")
+            else { selected = doc; beginCapture(doc, true) }
+        }, compactActionParams())
+        actions.addView(smallAction("✎", controlColor(), primaryTextColor(), "Rename and note") {
+            editDetails(name)
+        }, compactActionParams())
+        actions.addView(smallAction("⌫", dangerSoftColor(), dangerColor(), "Delete") {
+            confirmDelete(doc)
+        }, compactActionParams())
+        outer.addView(actions, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(8) })
         return outer
     }
 
@@ -569,7 +641,7 @@ class MainActivity : Activity() {
         box.addView(title, matchWrap())
         box.addView(label("سيتم تغيير اسم الملف نفسه داخل مجلد التسجيلات.", 11f, Color.rgb(105, 117, 137)).apply { setPadding(0, dp(5), 0, 0) })
         box.addView(note, LinearLayout.LayoutParams(-1, dp(100)).apply { topMargin = dp(10) })
-        AlertDialog.Builder(this).setTitle("اسم التسجيل والملحوظة").setView(box).setNegativeButton("إلغاء", null)
+        dialogBuilder().setTitle("اسم التسجيل والملحوظة").setView(box).setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ") { _, _ ->
                 val entered = title.text.toString().trim().ifBlank { "تسجيل صوتي" }
                 val safeBase = sanitizeFileBase(entered)
@@ -613,7 +685,7 @@ class MainActivity : Activity() {
         if (activeUri == doc.uri && (isRecording || isPaused)) {
             toast("أنهِ التسجيل الحالي قبل حذفه"); return
         }
-        AlertDialog.Builder(this).setTitle("حذف التسجيل؟").setMessage("سيتم حذف «${displayTitle(name)}» نهائيًا من مجلد الملفات.")
+        dialogBuilder().setTitle("حذف التسجيل؟").setMessage("سيتم حذف «${displayTitle(name)}» نهائيًا من مجلد الملفات.")
             .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
                 if (selected?.uri == doc.uri) stopPlayer()
                 if (doc.delete()) {
@@ -665,15 +737,65 @@ class MainActivity : Activity() {
         else String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
     private fun formatDate(timestamp: Long): String = SimpleDateFormat("dd/MM/yyyy  hh:mm a", Locale.getDefault()).format(Date(timestamp))
 
-    private fun card() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; background = rounded(Color.WHITE, 20, Color.rgb(233, 238, 246)); setPadding(dp(15), dp(15), dp(15), dp(15)) }
+    private fun backgroundColor() = if (darkMode) Color.rgb(12, 17, 27) else Color.rgb(245, 247, 251)
+    private fun surfaceColor() = if (darkMode) Color.rgb(23, 30, 43) else Color.WHITE
+    private fun stageColor() = if (darkMode) Color.rgb(20, 29, 44) else Color.rgb(235, 241, 249)
+    private fun controlColor() = if (darkMode) Color.rgb(33, 43, 59) else Color.rgb(239, 243, 249)
+    private fun selectedRowColor() = if (darkMode) Color.rgb(28, 50, 58) else Color.rgb(230, 246, 240)
+    private fun primaryTextColor() = if (darkMode) Color.rgb(238, 243, 250) else Color.rgb(31, 43, 62)
+    private fun secondaryTextColor() = if (darkMode) Color.rgb(153, 166, 184) else Color.rgb(112, 124, 143)
+    private fun borderColor() = if (darkMode) Color.rgb(45, 58, 76) else Color.rgb(226, 232, 241)
+    private fun accentColor() = if (darkMode) Color.rgb(108, 221, 180) else Color.rgb(24, 139, 105)
+    private fun accentSoftColor() = if (darkMode) Color.rgb(30, 66, 61) else Color.rgb(224, 243, 236)
+    private fun recordColor() = if (darkMode) Color.rgb(245, 91, 103) else Color.rgb(220, 67, 78)
+    private fun dangerColor() = if (darkMode) Color.rgb(255, 132, 139) else Color.rgb(188, 54, 62)
+    private fun dangerSoftColor() = if (darkMode) Color.rgb(68, 37, 44) else Color.rgb(255, 235, 236)
+    private fun folderShortName(): String = rootFolder()?.name?.takeIf { it.isNotBlank() } ?: "▣  Choose folder"
+
+    private fun applySystemBars() {
+        window.statusBarColor = backgroundColor()
+        window.navigationBarColor = backgroundColor()
+        window.decorView.systemUiVisibility = if (darkMode) 0
+            else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    }
+
+    private fun toggleTheme() {
+        val title = if (::titleInput.isInitialized) titleInput.text.toString() else ""
+        val note = if (::noteInput.isInitialized) noteInput.text.toString() else ""
+        val query = if (::search.isInitialized) search.text.toString() else ""
+        darkMode = !darkMode
+        prefs.edit().putBoolean("dark_mode", darkMode).apply()
+        applySystemBars()
+        buildScreen()
+        titleInput.setText(title); noteInput.setText(note); search.setText(query)
+        if (player != null) {
+            playbackBox.visibility = View.VISIBLE
+            playbackTitle.text = selected?.let { displayTitle(it.name ?: "") } ?: "Playback"
+        }
+        timer.text = if (isRecording) formatTime(elapsedBeforeSegment + SystemClock.elapsedRealtime() - segmentStartedAt)
+            else formatTime(elapsedBeforeSegment)
+        updateFormatSummary(); updateControls(); refreshLibrary()
+    }
+
+    private fun dialogBuilder(): AlertDialog.Builder = AlertDialog.Builder(
+        this,
+        if (darkMode) android.R.style.Theme_Material_Dialog_Alert
+        else android.R.style.Theme_Material_Light_Dialog_Alert
+    )
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = rounded(surfaceColor(), 20, borderColor())
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+    }
     private fun sectionTitle(text: String) = label(text, 16f, Color.rgb(36, 51, 76), true).apply { setPadding(0, 0, 0, dp(10)) }
     private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         this.text = text; textSize = size; setTextColor(color); gravity = Gravity.CENTER_VERTICAL
         if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
     private fun editField(hintText: String, multiline: Boolean) = EditText(this).apply {
-        hint = hintText; textSize = 14f; setTextColor(Color.rgb(37, 51, 75)); setHintTextColor(Color.rgb(145, 154, 169))
-        background = rounded(Color.rgb(247, 249, 252), 13, Color.rgb(231, 236, 244)); setPadding(dp(12), dp(9), dp(12), dp(9))
+        hint = hintText; textSize = 14f; setTextColor(primaryTextColor()); setHintTextColor(secondaryTextColor())
+        background = rounded(controlColor(), 13, borderColor()); setPadding(dp(12), dp(9), dp(12), dp(9))
         layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.RIGHT or (if (multiline) Gravity.TOP else Gravity.CENTER_VERTICAL)
         if (multiline) { minLines = 2; maxLines = 4; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
         else { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
@@ -682,17 +804,29 @@ class MainActivity : Activity() {
         this.text = text; textSize = 14f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
         setTextColor(fg); background = rounded(bg, 15); isClickable = true; isFocusable = true; setOnClickListener { onClick() }
     }
-    private fun smallAction(text: String, bg: Int, fg: Int, onClick: () -> Unit) = TextView(this).apply {
-        this.text = text; textSize = 11f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-        setTextColor(fg); background = rounded(bg, 10); isClickable = true; isFocusable = true
-        setPadding(dp(2), dp(10), dp(2), dp(10)); setOnClickListener { onClick() }
+    private fun smallAction(symbol: String, bg: Int, fg: Int, description: String, onClick: () -> Unit) = TextView(this).apply {
+        text = symbol; textSize = 17f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        setTextColor(fg); background = rounded(bg, 11); isClickable = true; isFocusable = true
+        contentDescription = description
+        if (Build.VERSION.SDK_INT >= 26) tooltipText = description
+        setOnClickListener { onClick() }
+    }
+    private fun iconAction(symbol: String, bg: Int, fg: Int, size: Int, description: String, onClick: () -> Unit) = TextView(this).apply {
+        text = symbol; textSize = if (size >= 68) 27f else 19f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        setTextColor(fg); background = rounded(bg, if (size >= 68) 30 else 16)
+        isClickable = true; isFocusable = true; contentDescription = description
+        if (Build.VERSION.SDK_INT >= 26) tooltipText = description
+        setOnClickListener { onClick() }
+    }
+    private fun compactActionParams() = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+        marginStart = dp(3); marginEnd = dp(3)
     }
     private fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != null) setStroke(dp(1), stroke)
     }
     private fun topMargin(value: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(value) }
     private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
-    private fun weightParams() = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
@@ -701,8 +835,8 @@ class MainActivity : Activity() {
     }
 }
 
-private class WaveformView(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(92, 210, 174); strokeWidth = 5f; strokeCap = Paint.Cap.ROUND }
+private class WaveformView(context: Context, waveColor: Int) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = waveColor; strokeWidth = 4.5f; strokeCap = Paint.Cap.ROUND }
     var isActive: Boolean = false
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)

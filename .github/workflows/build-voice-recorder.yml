@@ -29,6 +29,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create voice-recorder-v4.5 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
-            --title "Sawt Voice Recorder v4.5" \
-            --notes "Recorder v4.5: Arabic-first polished single-screen experience, live recording and playback clocks, compact labeled controls, responsive search with background library scanning, one-tap playback, clearer settings, and safer permission handling. Keeps AAC/WAV, direct-to-folder saving, continuation, rename and delete."
+          gh release create voice-recorder-v4.5.1 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
+            --title "Sawt Voice Recorder v4.5.1" \
+            --notes "Recorder v4.5.1: refined playback clock and auto-scroll, round record control, accurate pause timer, and background metadata caching to keep the library responsive. Includes all v4.5 Arabic-first single-screen improvements."

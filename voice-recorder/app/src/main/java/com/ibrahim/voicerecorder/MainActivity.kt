@@ -65,6 +65,8 @@ class MainActivity : Activity() {
     private var libraryLoadError = false
     private var showAllRecordings = false
     private var pendingNewFile = false
+    private var recordingSizes: Map<String, Long> = emptyMap()
+    private var recordingDates: Map<String, Long> = emptyMap()
 
     private var treeUri: Uri? = null
     private val PICK_SAVE_FOLDER = 72
@@ -94,7 +96,13 @@ class MainActivity : Activity() {
                 handler.postDelayed(this, 160)
             } else {
                 player?.let { p ->
-                    try { if (p.isPlaying) { playbackSeek.progress = p.currentPosition; handler.postDelayed(this, 350) } } catch (_: Exception) {}
+                    try {
+                        if (p.isPlaying) {
+                            playbackSeek.progress = p.currentPosition
+                            updatePlaybackTime(p.currentPosition.toLong(), p.duration.toLong())
+                            handler.postDelayed(this, 350)
+                        }
+                    } catch (_: Exception) {}
                 }
             }
         }
@@ -215,9 +223,9 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f; setPadding(dp(7), dp(5), 0, 0)
         })
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        themeButton = iconAction(if (darkMode) "☀" else "☾", controlColor(), primaryTextColor(), 42, "Toggle dark mode") { toggleTheme() }
+        themeButton = iconAction(if (darkMode) "☀" else "☾", controlColor(), primaryTextColor(), 42, "تبديل الوضع الليلي والنهاري") { toggleTheme() }
         header.addView(themeButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(8) })
-        header.addView(iconAction("⚙", controlColor(), primaryTextColor(), 42, "Settings") { showSettingsDialog() },
+        header.addView(iconAction("⚙", controlColor(), primaryTextColor(), 42, "الإعدادات") { showSettingsDialog() },
             LinearLayout.LayoutParams(dp(42), dp(42)))
         page.addView(header)
 
@@ -468,12 +476,12 @@ class MainActivity : Activity() {
             }.setNegativeButton("إلغاء", null).show()
     }
 
-    private fun durationMs(doc: DocumentFile): Long {
+    private fun durationMs(doc: DocumentFile, fileSize: Long = doc.length()): Long {
         val name = doc.name ?: return 0L
         return if (name.endsWith(".aac", true)) {
             val rate = prefs.getInt("bitrate:$name", prefs.getInt("aac_bitrate", 96000)).coerceAtLeast(32000)
-            doc.length() * 8_000L / rate
-        } else ((doc.length() - 44L).coerceAtLeast(0L) / 88200L) * 1000L
+            fileSize * 8_000L / rate
+        } else ((fileSize - 44L).coerceAtLeast(0L) / 88200L) * 1000L
     }
 
     private fun rootFolder(): DocumentFile? = treeUri?.let { DocumentFile.fromTreeUri(this, it) }
@@ -556,6 +564,8 @@ class MainActivity : Activity() {
     private fun togglePause() {
         val name = activeName ?: run { toast("ابدأ تسجيلًا جديدًا أو اختر تسجيلًا للمتابعة"); return }
         if (isRecording) {
+            elapsedBeforeSegment += (SystemClock.elapsedRealtime() - segmentStartedAt).coerceAtLeast(0L)
+            timer.text = formatTime(elapsedBeforeSegment)
             isRecording = false; wave.isActive = false; recordStatus.text = "جارٍ تثبيت الصوت في نفس الملف…"
             updateControls(); startService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_PAUSE))
         } else if (isPaused) {
@@ -642,14 +652,17 @@ class MainActivity : Activity() {
             val found = try {
                 root.listFiles().filter {
                     it.isFile && (it.name?.endsWith(".wav", true) == true || it.name?.endsWith(".aac", true) == true)
-                }.sortedByDescending { it.lastModified() }
+                }.map { doc -> Triple(doc, doc.length(), doc.lastModified()) }
+                    .sortedByDescending { it.third }
             } catch (_: Exception) {
                 failed = true
                 emptyList()
             }
             runOnUiThread {
                 if (request != libraryRequest || isFinishing || isDestroyed) return@runOnUiThread
-                recordings = found.toMutableList()
+                recordings = found.map { it.first }.toMutableList()
+                recordingSizes = found.associate { it.first.uri.toString() to it.second }
+                recordingDates = found.associate { it.first.uri.toString() to it.third }
                 libraryLoadError = failed
                 countLabel.text = recordings.size.toString()
                 renderLibrary()
@@ -686,10 +699,11 @@ class MainActivity : Activity() {
             library.addView(empty)
             return
         }
-        val visible = if (q.isBlank() && !showAllRecordings) shown.take(60) else shown
+        val visible = if (!showAllRecordings) shown.take(60) else shown
         visible.forEach { library.addView(recordingRow(it), topMargin(8)) }
-        if (q.isBlank() && shown.size > visible.size) {
-            library.addView(action("عرض باقي التسجيلات (${shown.size - visible.size})", controlColor(), primaryTextColor()) {
+        if (shown.size > visible.size) {
+            val remainingLabel = if (q.isBlank()) "عرض باقي التسجيلات" else "عرض باقي نتائج البحث"
+            library.addView(action("$remainingLabel (${shown.size - visible.size})", controlColor(), primaryTextColor()) {
                 showAllRecordings = true
                 renderLibrary()
             }, topMargin(8))
@@ -698,6 +712,9 @@ class MainActivity : Activity() {
 
     private fun recordingRow(doc: DocumentFile): View {
         val name = doc.name ?: return label("—", 12f, secondaryTextColor())
+        val fileKey = doc.uri.toString()
+        val fileSize = recordingSizes[fileKey] ?: 0L
+        val fileDate = recordingDates[fileKey] ?: 0L
         val chosen = selected?.uri == doc.uri
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -723,10 +740,10 @@ class MainActivity : Activity() {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         })
         val fmt = if (name.endsWith(".aac", true)) "AAC" else "WAV"
-        val metadata = fmt + "  ·  " + formatDuration(doc) + "  ·  " + formatSize(doc.length())
+        val metadata = fmt + "  ·  " + formatDuration(doc, fileSize) + "  ·  " + formatSize(fileSize)
         titleBlock.addView(label(metadata, 10f, secondaryTextColor()).apply { setPadding(0, dp(4), 0, 0) })
         top.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(label(formatDate(doc.lastModified()), 9f, secondaryTextColor()))
+        top.addView(label(formatDate(fileDate), 9f, secondaryTextColor()))
         outer.addView(top)
         val note = displayNote(name)
         if (note.isNotBlank()) outer.addView(label(note, 10f, secondaryTextColor()).apply {
@@ -823,6 +840,7 @@ class MainActivity : Activity() {
         stopPlayer()
         try {
             playbackBox.visibility = View.VISIBLE
+            playbackBox.post { rootScroll.smoothScrollTo(0, playbackBox.top) }
             playbackTitle.text = displayTitle(doc.name ?: "")
             playbackButton.text = "Ⅱ"
             playbackButton.contentDescription = "إيقاف التشغيل"
@@ -846,6 +864,7 @@ class MainActivity : Activity() {
         try {
             if (mp.isPlaying) {
                 mp.pause()
+                updatePlaybackTime(mp.currentPosition.toLong(), mp.duration.toLong())
                 playbackButton.text = "▶"
                 playbackButton.contentDescription = "استكمال التشغيل"
             } else {
@@ -871,7 +890,7 @@ class MainActivity : Activity() {
 
     private fun displayTitle(name: String): String = prefs.getString("title:$name", null)?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast(".")
     private fun displayNote(name: String): String = prefs.getString("note:$name", "") ?: ""
-    private fun formatDuration(doc: DocumentFile): String = formatTime(durationMs(doc))
+    private fun formatDuration(doc: DocumentFile, fileSize: Long = doc.length()): String = formatTime(durationMs(doc, fileSize))
     private fun formatTime(ms: Long): String {
         val seconds = (ms / 1000L).coerceAtLeast(0)
         return if (seconds >= 3600L) String.format(Locale.US, "%02d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
@@ -1012,7 +1031,7 @@ class MainActivity : Activity() {
             description == "إيقاف التشغيل" -> "playbackAction"
             else -> "iconButton"
         }
-        setTextColor(fg); background = rounded(bg, if (size >= 68) 30 else 16)
+        setTextColor(fg); background = rounded(bg, if (description == "بدء تسجيل جديد" || size >= 68) 30 else 16)
         isClickable = true; isFocusable = true; contentDescription = description
         if (Build.VERSION.SDK_INT >= 26) tooltipText = description
         setOnClickListener { onClick() }

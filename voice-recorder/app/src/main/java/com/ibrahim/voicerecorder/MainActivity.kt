@@ -23,6 +23,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -52,6 +53,8 @@ class MainActivity : Activity() {
     private lateinit var detailsFields: LinearLayout
     private lateinit var playbackSeek: SeekBar
     private lateinit var countLabel: TextView
+    private lateinit var categoryFilterButton: TextView
+    private lateinit var newCategoryButton: TextView
     private lateinit var titleInput: EditText
     private lateinit var noteInput: EditText
     private lateinit var pauseButton: TextView
@@ -65,6 +68,8 @@ class MainActivity : Activity() {
     private var showAllRecordings = false
     private var pendingNewFile = false
     private var detailsExpanded = false
+    private var newRecordingCategory = ""
+    private val uncategorizedFilter = "__uncategorized__"
     private var activePlaybackUri: Uri? = null
     private var isPlayerPrepared = false
     private var preloadedPlayer: MediaPlayer? = null
@@ -295,6 +300,13 @@ class MainActivity : Activity() {
         }
         detailsFields.addView(titleInput, matchWrap())
         detailsFields.addView(noteInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        newCategoryButton = action(categoryButtonLabel(newRecordingCategory), controlColor(), primaryTextColor()) {
+            showCategoryPicker(newRecordingCategory) { picked ->
+                newRecordingCategory = picked
+                newCategoryButton.text = categoryButtonLabel(newRecordingCategory)
+            }
+        }
+        detailsFields.addView(newCategoryButton, topMargin(7))
         stage.addView(detailsFields, topMargin(8))
         page.addView(stage)
 
@@ -309,6 +321,8 @@ class MainActivity : Activity() {
             background = rounded(controlColor(), 30); setPadding(dp(10), dp(6), dp(10), dp(6))
         }
         libHeader.addView(countLabel)
+        libHeader.addView(iconAction("⚙", controlColor(), primaryTextColor(), 36, "إدارة التصنيفات") { showCategoryManagerDialog() },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(6) })
         libHeader.addView(iconAction("↻", controlColor(), primaryTextColor(), 36, "تحديث التسجيلات") { refreshLibrary() },
             LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(7) })
         libraryCard.addView(libHeader)
@@ -337,6 +351,10 @@ class MainActivity : Activity() {
         searchRow.addView(iconAction("×", controlColor(), primaryTextColor(), 38, "مسح البحث") { search.setText("") },
             LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginStart = dp(6) })
         libraryCard.addView(searchRow, topMargin(10))
+        categoryFilterButton = action(categoryFilterSummary(), controlColor(), primaryTextColor()) {
+            showCategoryManagerDialog()
+        }
+        libraryCard.addView(categoryFilterButton, topMargin(8))
         library = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         libraryCard.addView(library, topMargin(7)); page.addView(libraryCard, topMargin(12))
     }
@@ -481,8 +499,11 @@ class MainActivity : Activity() {
         val suggested = "تسجيل " + SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date())
         prefs.edit().putString("title:$name", enteredTitle.ifBlank { suggested })
             .putString("note:$name", noteInput.text.toString().trim())
+            .putString("category:$name", newRecordingCategory)
             .putString("format:$name", format).putInt("bitrate:$name", selectedBitrate())
             .putLong("elapsed:$name", 0L).apply()
+        newRecordingCategory = ""
+        if (::newCategoryButton.isInitialized) newCategoryButton.text = categoryButtonLabel("")
         titleInput.setText("")
         noteInput.setText("")
         detailsExpanded = false
@@ -661,22 +682,42 @@ class MainActivity : Activity() {
         if (!::library.isInitialized) return
         library.removeAllViews()
         val q = if (::search.isInitialized) search.text.toString().trim().lowercase(Locale.getDefault()) else ""
-        val shown = recordings.filter {
+        val searchMatches = recordings.filter {
             val n = it.name ?: ""
             displayTitle(n).lowercase(Locale.getDefault()).contains(q) ||
-                displayNote(n).lowercase(Locale.getDefault()).contains(q) || n.lowercase(Locale.getDefault()).contains(q)
+                displayNote(n).lowercase(Locale.getDefault()).contains(q) ||
+                categoryOf(n).lowercase(Locale.getDefault()).contains(q) ||
+                n.lowercase(Locale.getDefault()).contains(q)
         }
+        val categoryFilters = selectedCategoryFilters()
+        val shown = searchMatches.filter { doc ->
+            if (categoryFilters.isEmpty()) true
+            else {
+                val category = categoryOf(doc.name ?: "")
+                if (category.isBlank()) uncategorizedFilter in categoryFilters
+                else category in categoryFilters
+            }
+        }
+        if (::countLabel.isInitialized) countLabel.text = shown.size.toString()
+        updateCategoryFilterButton()
+
         if (shown.isEmpty()) {
-            val empty = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(28), dp(12), dp(28)) }
+            val empty = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(28), dp(12), dp(28))
+            }
             val heading = when {
                 libraryLoadError -> "تعذّر فتح مجلد التسجيلات"
                 recordings.isEmpty() -> "لسه مفيش تسجيلات"
+                categoryFilters.isNotEmpty() && searchMatches.isNotEmpty() -> "مفيش تسجيلات في التصنيفات المحددة"
                 else -> "مفيش نتائج مطابقة"
             }
             val detail = when {
-                libraryLoadError -> "راجع صلاحية مجلد الحفظ من الإعدادات، وبعدها حدّث القائمة."
+                libraryLoadError -> "راجع صلاحية مجلد التسجيلات من الإعدادات، وبعدها حدّث القائمة."
                 treeUri == null -> "اختَر مجلد حفظ التسجيلات من الإعدادات للبدء."
                 recordings.isEmpty() -> "ابدأ أول تسجيل، وهتلاقيه محفوظ هنا."
+                categoryFilters.isNotEmpty() && searchMatches.isNotEmpty() -> "غيّر اختيارات التصنيفات أو فعّل «كل التسجيلات»."
                 else -> "جرّب كلمة بحث مختلفة أو امسح البحث."
             }
             empty.addView(label(heading, 15f, primaryTextColor(), true).apply { gravity = Gravity.CENTER })
@@ -690,7 +731,7 @@ class MainActivity : Activity() {
         visible.forEach { library.addView(recordingRow(it), topMargin(8)) }
         if (shown.size > visible.size) {
             val remainingLabel = if (q.isBlank()) "عرض باقي التسجيلات" else "عرض باقي نتائج البحث"
-            library.addView(action("$remainingLabel (${shown.size - visible.size})", controlColor(), primaryTextColor()) {
+            library.addView(action(remainingLabel + " (" + (shown.size - visible.size) + ")", controlColor(), primaryTextColor()) {
                 showAllRecordings = true
                 renderLibrary()
             }, topMargin(8))
@@ -720,10 +761,12 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        val fileMark = label(if (name.endsWith(".aac", true)) "♫" else "▤", 18f, accentColor(), true).apply {
+        val category = categoryOf(name)
+        val fileMark = label(if (category.isBlank()) "🎙️" else categoryIcon(category), 18f, accentColor(), true).apply {
             gravity = Gravity.CENTER
             background = rounded(accentSoftColor(), 12)
             tag = "accentTile"
+            contentDescription = if (category.isBlank()) "بدون تصنيف" else "تصنيف " + category
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
         }
         top.addView(fileMark)
@@ -737,7 +780,8 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
         val fmt = if (name.endsWith(".aac", true)) "AAC" else "WAV"
-        val metadata = fmt + "  ·  " + formatDuration(doc, fileSize) + "  ·  " + formatSize(fileSize)
+        val categoryMeta = category.takeIf { it.isNotBlank() }?.let { "  ·  " + it } ?: "  ·  بدون تصنيف"
+        val metadata = fmt + "  ·  " + formatDuration(doc, fileSize) + "  ·  " + formatSize(fileSize) + categoryMeta
         titleBlock.addView(label(metadata, 10f, secondaryTextColor()).apply { setPadding(0, dp(4), 0, 0) })
         top.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(label(formatDate(fileDate), 9f, secondaryTextColor()))
@@ -837,9 +881,20 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(8), dp(4), 0) }
         val title = editField("اسم التسجيل", false).apply { setText(displayTitle(name)) }
         val note = editField("اكتب ملحوظتك هنا", true).apply { setText(displayNote(name)) }
+        var chosenCategory = categoryOf(name)
+        lateinit var categoryButton: TextView
+        categoryButton = action(categoryButtonLabel(chosenCategory), controlColor(), primaryTextColor()) {
+            showCategoryPicker(chosenCategory) { picked ->
+                chosenCategory = picked
+                categoryButton.text = categoryButtonLabel(chosenCategory)
+            }
+        }
         box.addView(title, matchWrap())
-        box.addView(label("سيتم تغيير اسم الملف نفسه داخل مجلد التسجيلات.", 11f, Color.rgb(105, 117, 137)).apply { setPadding(0, dp(5), 0, 0) })
+        box.addView(label("سيتم تغيير اسم الملف نفسه داخل مجلد التسجيلات.", 11f, secondaryTextColor()).apply {
+            setPadding(0, dp(5), 0, 0)
+        })
         box.addView(note, LinearLayout.LayoutParams(-1, dp(100)).apply { topMargin = dp(10) })
+        box.addView(categoryButton, topMargin(8))
         dialogBuilder().setTitle("اسم التسجيل والملحوظة").setView(box).setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ") { _, _ ->
                 val entered = title.text.toString().trim().ifBlank { "تسجيل صوتي" }
@@ -856,19 +911,20 @@ class MainActivity : Activity() {
                 val oldBitrate = prefs.getInt("bitrate:$name", 96000)
                 val oldElapsed = prefs.getLong("elapsed:$name", 0L)
                 val renamed = if (newName == name) true else doc.renameTo(newName)
-                if (!renamed) { toast("تعذّر تغيير اسم الملف في مجلد الملفات"); return@setPositiveButton }
+                if (!renamed) { toast("تعذّر تغيير اسم الملف في مجلد التسجيلات"); return@setPositiveButton }
                 val updated = root.findFile(newName) ?: doc
                 prefs.edit()
-                    .remove("title:$name").remove("note:$name").remove("format:$name")
+                    .remove("title:$name").remove("note:$name").remove("category:$name").remove("format:$name")
                     .remove("bitrate:$name").remove("elapsed:$name")
                     .putString("title:$newName", entered)
                     .putString("note:$newName", note.text.toString().trim())
+                    .putString("category:$newName", chosenCategory)
                     .putString("format:$newName", oldFormat)
                     .putInt("bitrate:$newName", oldBitrate)
                     .putLong("elapsed:$newName", oldElapsed).apply()
                 selected = updated
                 refreshLibrary()
-                toast(if (newName == name) "تم حفظ الاسم والملحوظة" else "تم تغيير اسم الملف وحفظ الملحوظة")
+                toast(if (newName == name) "تم حفظ الاسم والملحوظة والتصنيف" else "تم تغيير اسم الملف وحفظ تفاصيله")
             }.show()
     }
 
@@ -894,6 +950,249 @@ class MainActivity : Activity() {
                     refreshLibrary(); toast("تم حذف التسجيل من المجلد")
                 } else toast("تعذّر حذف الملف")
             }.show()
+    }
+
+    private fun savedCategories(): List<String> =
+        (prefs.getStringSet("categories", emptySet()) ?: emptySet())
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+
+    private fun categoryOf(recordingName: String): String =
+        prefs.getString("category:$recordingName", "")?.trim().orEmpty()
+
+    private fun categoryIcon(category: String): String =
+        prefs.getString("category_icon:$category", "📁") ?: "📁"
+
+    private fun categoryButtonLabel(category: String): String =
+        if (category.isBlank()) "▣  التصنيف: بدون تصنيف"
+        else "▣  " + categoryIcon(category) + "  التصنيف: " + category
+
+    private fun selectedCategoryFilters(): Set<String> {
+        val allowed = savedCategories().toSet() + uncategorizedFilter
+        val saved = prefs.getStringSet("category_filters", emptySet()) ?: emptySet()
+        return saved.toSet().intersect(allowed)
+    }
+
+    private fun saveCategoryFilters(filters: Set<String>) {
+        prefs.edit().putStringSet("category_filters", HashSet(filters)).apply()
+    }
+
+    private fun categoryFilterSummary(): String {
+        val filters = selectedCategoryFilters()
+        if (filters.isEmpty()) return "☷  كل التسجيلات  ·  التصنيفات"
+        val names = filters.filter { it != uncategorizedFilter }
+        val includesUnassigned = uncategorizedFilter in filters
+        if (names.isEmpty()) return "☷  غير مصنف فقط"
+        if (names.size == 1 && !includesUnassigned) return "☷  التصنيف: " + names.first()
+        val count = names.size + (if (includesUnassigned) 1 else 0)
+        return "☷  " + count + " تصنيفات محددة"
+    }
+
+    private fun updateCategoryFilterButton() {
+        if (::categoryFilterButton.isInitialized) categoryFilterButton.text = categoryFilterSummary()
+    }
+
+    private fun showCategoryPicker(current: String, onPicked: (String) -> Unit) {
+        val categories = savedCategories()
+        val labels = mutableListOf("بدون تصنيف")
+        labels.addAll(categories.map { categoryIcon(it) + "  " + it })
+        val selectedIndex = if (current.isBlank()) 0 else (categories.indexOf(current) + 1).coerceAtLeast(0)
+        dialogBuilder().setTitle("تصنيف التسجيل")
+            .setSingleChoiceItems(labels.toTypedArray(), selectedIndex) { dialog, which ->
+                onPicked(if (which == 0) "" else categories[which - 1])
+                dialog.dismiss()
+            }
+            .setNeutralButton("إدارة التصنيفات") { _, _ -> showCategoryManagerDialog() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun showCategoryEditor(existingName: String? = null) {
+        val oldName = existingName
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(4), dp(8), dp(4), 0)
+        }
+        val nameInput = editField("اسم التصنيف، مثل المقابلات", false).apply {
+            if (oldName != null) setText(oldName)
+        }
+        var chosenIcon = oldName?.let { categoryIcon(it) } ?: "📁"
+        val iconOptions = arrayOf("📁", "🎙️", "🎓", "💼", "📝", "📞", "⭐", "🎧", "📚", "🎤", "🗂️", "👥", "💡", "🏷️")
+        lateinit var iconButton: TextView
+        iconButton = action(chosenIcon + "  رمز التصنيف", controlColor(), primaryTextColor()) {
+            val selected = iconOptions.indexOf(chosenIcon).coerceAtLeast(0)
+            dialogBuilder().setTitle("اختَر رمز التصنيف")
+                .setSingleChoiceItems(iconOptions, selected) { picker, which ->
+                    chosenIcon = iconOptions[which]
+                    iconButton.text = chosenIcon + "  رمز التصنيف"
+                    picker.dismiss()
+                }.setNegativeButton("إلغاء", null).show()
+        }
+        box.addView(label("اسم واضح وقصير يسهل تمييز التسجيلات.", 11f, secondaryTextColor()))
+        box.addView(nameInput, topMargin(7))
+        box.addView(iconButton, topMargin(8))
+
+        dialogBuilder().setTitle(if (oldName == null) "تصنيف جديد" else "تعديل التصنيف")
+            .setView(box).setNegativeButton("إلغاء", null)
+            .setPositiveButton("حفظ") { _, _ ->
+                val newName = nameInput.text.toString().trim().take(32)
+                if (newName.isBlank()) { toast("اكتب اسمًا للتصنيف"); return@setPositiveButton }
+                val duplicate = savedCategories().any {
+                    it.equals(newName, ignoreCase = true) && !it.equals(oldName, ignoreCase = true)
+                }
+                if (duplicate) { toast("التصنيف ده موجود بالفعل"); return@setPositiveButton }
+
+                val categories = savedCategories().toMutableList()
+                if (oldName == null) categories.add(newName)
+                else {
+                    val index = categories.indexOf(oldName)
+                    if (index >= 0) categories[index] = newName else categories.add(newName)
+                }
+                val editor = prefs.edit().putStringSet("categories", HashSet(categories))
+                if (oldName != null && oldName != newName) {
+                    prefs.all.forEach { (key, value) ->
+                        if (key.startsWith("category:") && value == oldName) editor.putString(key, newName)
+                    }
+                    val filters = selectedCategoryFilters().toMutableSet()
+                    if (filters.remove(oldName)) filters.add(newName)
+                    editor.putStringSet("category_filters", HashSet(filters))
+                    editor.remove("category_icon:$oldName")
+                }
+                editor.putString("category_icon:$newName", chosenIcon).apply()
+                renderLibrary()
+                showCategoryManagerDialog()
+                toast(if (oldName == null) "تم إنشاء التصنيف" else "تم حفظ التصنيف")
+            }.show()
+    }
+
+    private fun confirmDeleteCategory(category: String) {
+        dialogBuilder().setTitle("حذف التصنيف؟")
+            .setMessage("هيتشال تصنيف «" + category + "» من التسجيلات المرتبطة بيه، لكن ملفات الصوت نفسها مش هتتحذف.")
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("حذف التصنيف") { _, _ ->
+                val editor = prefs.edit()
+                prefs.all.forEach { (key, value) ->
+                    if (key.startsWith("category:") && value == category) editor.remove(key)
+                }
+                val categories = savedCategories().filterNot { it == category }
+                val filters = selectedCategoryFilters().toMutableSet().apply { remove(category) }
+                editor.putStringSet("categories", HashSet(categories))
+                    .putStringSet("category_filters", HashSet(filters))
+                    .remove("category_icon:$category")
+                    .apply()
+                renderLibrary()
+                showCategoryManagerDialog()
+                toast("تم حذف التصنيف من غير حذف أي تسجيل")
+            }.show()
+    }
+
+    private fun showCategoryManagerDialog() {
+        var manager: AlertDialog? = null
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(4), dp(7), dp(4), 0)
+        }
+        val filters = selectedCategoryFilters()
+        val allCheck = CheckBox(this).apply {
+            text = "عرض كل التسجيلات"
+            textSize = 13f
+            tag = "textPrimary"
+            setTextColor(primaryTextColor())
+            buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            isChecked = filters.isEmpty()
+            minHeight = dp(42)
+        }
+        content.addView(allCheck, matchWrap())
+
+        val addButton = action("＋  إضافة تصنيف جديد", accentSoftColor(), accentColor()) {
+            manager?.dismiss()
+            showCategoryEditor()
+        }
+        content.addView(addButton, topMargin(7))
+
+        val categoryList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val categoryScroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(categoryList, ViewGroup.LayoutParams(-1, -2))
+        }
+        content.addView(categoryScroll, LinearLayout.LayoutParams(-1, dp(330)).apply { topMargin = dp(7) })
+
+        val categoryChecks = mutableListOf<Pair<String, CheckBox>>()
+        fun bindFilterCheck(key: String, check: CheckBox) {
+            check.setOnCheckedChangeListener { _, isChecked ->
+                val updated = selectedCategoryFilters().toMutableSet()
+                if (isChecked) updated.add(key) else updated.remove(key)
+                saveCategoryFilters(updated)
+                allCheck.isChecked = updated.isEmpty()
+                renderLibrary()
+            }
+        }
+        fun makeFilterCheck(key: String, text: String, checked: Boolean): CheckBox {
+            val check = CheckBox(this).apply {
+                this.text = text
+                textSize = 13f
+                tag = "textPrimary"
+                setTextColor(primaryTextColor())
+                buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
+                isChecked = checked
+                minHeight = dp(42)
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            bindFilterCheck(key, check)
+            return check
+        }
+
+        val categories = savedCategories()
+        categories.forEach { category ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(0, dp(2), 0, dp(2))
+            }
+            val check = makeFilterCheck(category, categoryIcon(category) + "  " + category, category in filters)
+            categoryChecks.add(category to check)
+            row.addView(check, LinearLayout.LayoutParams(0, dp(44), 1f))
+            row.addView(smallAction("✎", controlColor(), primaryTextColor(), "تعديل التصنيف") {
+                manager?.dismiss()
+                showCategoryEditor(category)
+            }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4) })
+            row.addView(smallAction("×", dangerSoftColor(), dangerColor(), "حذف التصنيف") {
+                manager?.dismiss()
+                confirmDeleteCategory(category)
+            }, LinearLayout.LayoutParams(dp(36), dp(36)))
+            categoryList.addView(row)
+        }
+
+        val unassigned = makeFilterCheck(uncategorizedFilter, "🎙️  بدون تصنيف", uncategorizedFilter in filters)
+        categoryChecks.add(uncategorizedFilter to unassigned)
+        categoryList.addView(unassigned, matchWrap())
+
+        allCheck.setOnClickListener {
+            saveCategoryFilters(emptySet())
+            categoryChecks.forEach { (key, check) ->
+                check.setOnCheckedChangeListener(null)
+                check.isChecked = false
+                bindFilterCheck(key, check)
+            }
+            allCheck.isChecked = true
+            renderLibrary()
+        }
+
+        if (categories.isEmpty()) {
+            categoryList.addView(label("لسه مفيش تصنيفات. اضغط «إضافة تصنيف جديد» للبدء.", 11f, secondaryTextColor())
+                .apply { setPadding(dp(7), dp(8), dp(7), dp(8)) }, 0)
+        }
+        manager = dialogBuilder().setTitle("التصنيفات والفلترة")
+            .setMessage("اختَر تصنيفًا واحدًا أو أكثر لعرض تسجيلاته. لو مفيش اختيار، هيظهر الكل.")
+            .setView(content).setPositiveButton("إغلاق", null).create()
+        manager?.show()
     }
 
     private fun preloadLatestRecording() {

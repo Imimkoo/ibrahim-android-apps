@@ -570,8 +570,9 @@ class MainActivity : Activity() {
                 if (pendingNewFile && pending != null) {
                     DocumentFile.fromSingleUri(this, pending.second)?.delete()
                     val name = pending.first
-                    prefs.edit().remove("title:$name").remove("note:$name").remove("format:$name")
-                        .remove("bitrate:$name").remove("elapsed:$name").apply()
+                    prefs.edit().remove("title:$name").remove("note:$name")
+                        .remove("categories_for:$name").remove("category:$name")
+                        .remove("format:$name").remove("bitrate:$name").remove("elapsed:$name").apply()
                 }
                 pendingNewFile = false
                 toast("لازم تسمح باستخدام الميكروفون للتسجيل")
@@ -698,7 +699,7 @@ class MainActivity : Activity() {
             val n = it.name ?: ""
             displayTitle(n).lowercase(Locale.getDefault()).contains(q) ||
                 displayNote(n).lowercase(Locale.getDefault()).contains(q) ||
-                categoryOf(n).lowercase(Locale.getDefault()).contains(q) ||
+                recordingCategories(n).any { it.lowercase(Locale.getDefault()).contains(q) } ||
                 n.lowercase(Locale.getDefault()).contains(q)
         }
         val categoryFilters = selectedCategoryFilters()
@@ -1044,6 +1045,10 @@ class MainActivity : Activity() {
         return (prefs.getStringSet("category_filters", emptySet()) ?: emptySet()).toSet().intersect(valid)
     }
 
+    private fun saveCategoryFilters(filters: Set<String>) {
+        prefs.edit().putStringSet("category_filters", HashSet(filters)).apply()
+    }
+
     private fun categoryFilterSummary(): String {
         val filters = selectedCategoryFilters()
         if (filters.isEmpty()) return "☷   كل التسجيلات والتصنيفات"
@@ -1305,10 +1310,7 @@ class MainActivity : Activity() {
             allCheck.setOnCheckedChangeListener { _, checked ->
                 if (checked) {
                     saveCategoryFilters(emptySet())
-                    filterChecks.forEach {
-                        it.setOnCheckedChangeListener(null)
-                        it.isChecked = false
-                    }
+                    filterChecks.forEach { it.isChecked = false }
                     renderLibrary()
                 }
             }

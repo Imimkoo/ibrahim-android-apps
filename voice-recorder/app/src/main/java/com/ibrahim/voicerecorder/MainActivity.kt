@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
@@ -82,6 +83,7 @@ class MainActivity : Activity() {
     private var categoryCountsDirty = true
     private var cachedCategoryCounts: Map<String, Int> = emptyMap()
     private var cachedUnassignedCount = 0
+    private var filterRenderTaskPending = false
     private var categoryManagerDialog: AlertDialog? = null
     private var recordingCategoryDialog: AlertDialog? = null
     private var categoryEditorDialog: AlertDialog? = null
@@ -90,8 +92,18 @@ class MainActivity : Activity() {
     private var reopenControlPanelAfterEditor = false
     private var reopenAssignmentAfterEditor: String? = null
     private val categoryImageExecutor = Executors.newFixedThreadPool(2)
+    private val playbackIoExecutor = Executors.newSingleThreadExecutor()
     private val deferredLibraryRender = object : Runnable {
         override fun run() { renderLibrary() }
+    }
+    private val searchRenderTask = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed) renderLibrary()
+        }
+    }
+    private val searchTextByName = HashMap<String, String>()
+    private val categoryBitmapCache = object : LinkedHashMap<String, Bitmap>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 32
     }
     private var activePlaybackUri: Uri? = null
     private var isPlayerPrepared = false
@@ -347,18 +359,9 @@ class MainActivity : Activity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    val query = s?.toString()?.trim()?.lowercase(Locale.getDefault()).orEmpty()
-                    val playingDoc = recordings.firstOrNull { it.uri == activePlaybackUri }
-                    if (playingDoc != null) {
-                        val n = playingDoc.name ?: ""
-                        val matches = displayTitle(n).lowercase(Locale.getDefault()).contains(query) ||
-                            displayNote(n).lowercase(Locale.getDefault()).contains(query) ||
-                            recordingCategories(n).any { it.lowercase(Locale.getDefault()).contains(query) } ||
-                            n.lowercase(Locale.getDefault()).contains(query)
-                        if (!matches) stopPlayer()
-                    }
                     showAllRecordings = false
-                    renderLibrary()
+                    handler.removeCallbacks(searchRenderTask)
+                    handler.postDelayed(searchRenderTask, 170)
                 }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
@@ -421,9 +424,11 @@ class MainActivity : Activity() {
     }
 
     private fun migrateLegacyRecordings(root: DocumentFile) {
-        val oldFiles = legacyFolder.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) } ?: return
-        if (oldFiles.isEmpty()) return
-        Thread {
+        Thread({
+            val oldFiles = try {
+                legacyFolder.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) } ?: emptyList()
+            } catch (_: Exception) { emptyList() }
+            if (oldFiles.isEmpty()) return@Thread
             var moved = 0
             for (old in oldFiles) {
                 try {
@@ -432,15 +437,21 @@ class MainActivity : Activity() {
                         old.delete(); moved++; continue
                     }
                     val target = existing ?: root.createFile("audio/wav", old.name) ?: continue
-                    contentResolver.openOutputStream(target.uri, "wt")?.use { out -> old.inputStream().use { it.copyTo(out) } } ?: continue
-                    if (target.length() == old.length() && target.length() > 44L) { old.delete(); moved++ }
+                    contentResolver.openOutputStream(target.uri, "wt")?.use { out ->
+                        old.inputStream().use { it.copyTo(out) }
+                    } ?: continue
+                    if (target.length() == old.length() && target.length() > 44L) {
+                        old.delete(); moved++
+                    }
                 } catch (_: Exception) {}
             }
-            runOnUiThread {
-                refreshLibrary()
-                toast(if (moved > 0) "تم نقل $moved تسجيل قديم إلى المجلد المختار" else "لم يتم نقل تسجيلات قديمة")
+            if (moved > 0) runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    refreshLibrary()
+                    toast("تم نقل $moved تسجيل قديم إلى المجلد المختار")
+                }
             }
-        }.start()
+        }, "Sawt-Legacy-Migration").start()
     }
 
     private fun saveFolderDescription(): String {
@@ -698,11 +709,28 @@ class MainActivity : Activity() {
                 failed = true
                 emptyList()
             }
+            val validCategories = (prefs.getStringSet("categories", emptySet()) ?: emptySet()).toSet()
+            val searchIndex = HashMap<String, String>()
+            found.forEach { item ->
+                val name = item.first.name ?: return@forEach
+                val title = prefs.getString("title:" + name, null)?.takeIf { it.isNotBlank() }
+                    ?: name.substringBeforeLast(".")
+                val note = prefs.getString("note:" + name, "") ?: ""
+                val stored = prefs.getStringSet("categories_for:" + name, null)
+                val assigned = if (stored != null) stored.intersect(validCategories)
+                    else setOfNotNull(prefs.getString("category:" + name, "")?.trim()
+                        ?.takeIf { it.isNotBlank() && it in validCategories })
+                searchIndex[name] = listOf(title, note, name, assigned.joinToString(" "))
+                    .joinToString(" ").lowercase(Locale.getDefault())
+            }
             runOnUiThread {
                 if (request != libraryRequest || isFinishing || isDestroyed) return@runOnUiThread
                 if (activePlaybackUri != null && found.none { it.first.uri == activePlaybackUri }) stopPlayer()
                 recordings = found.map { it.first }.toMutableList()
+                categoryMembershipCache.clear()
                 invalidateCategoryCounts()
+                searchTextByName.clear()
+                searchTextByName.putAll(searchIndex)
                 recordingSizes = found.associate { it.first.uri.toString() to it.second }
                 recordingDates = found.associate { it.first.uri.toString() to it.third }
                 libraryLoadError = failed
@@ -713,16 +741,37 @@ class MainActivity : Activity() {
         }, "Sawt-Library-Scan").start()
     }
 
+    private fun rebuildSearchTextCache() {
+        searchTextByName.clear()
+        recordings.forEach { doc ->
+            val name = doc.name ?: return@forEach
+            val text = listOf(
+                displayTitle(name),
+                displayNote(name),
+                name,
+                recordingCategories(name).joinToString(" ")
+            ).joinToString(" ").lowercase(Locale.getDefault())
+            searchTextByName[name] = text
+        }
+    }
+
+    private fun updateSearchTextEntry(recordingName: String) {
+        val text = listOf(
+            displayTitle(recordingName),
+            displayNote(recordingName),
+            recordingName,
+            recordingCategories(recordingName).joinToString(" ")
+        ).joinToString(" ").lowercase(Locale.getDefault())
+        searchTextByName[recordingName] = text
+    }
+
     private fun renderLibrary() {
         if (!::library.isInitialized) return
         library.removeAllViews()
         val q = if (::search.isInitialized) search.text.toString().trim().lowercase(Locale.getDefault()) else ""
-        val searchMatches = recordings.filter {
-            val n = it.name ?: ""
-            displayTitle(n).lowercase(Locale.getDefault()).contains(q) ||
-                displayNote(n).lowercase(Locale.getDefault()).contains(q) ||
-                recordingCategories(n).any { it.lowercase(Locale.getDefault()).contains(q) } ||
-                n.lowercase(Locale.getDefault()).contains(q)
+        val searchMatches = recordings.filter { doc ->
+            val name = doc.name ?: ""
+            q.isBlank() || (searchTextByName[name] ?: name.lowercase(Locale.getDefault())).contains(q)
         }
         val categoryFilters = selectedCategoryFilters()
         val shown = searchMatches.filter { doc ->
@@ -762,7 +811,7 @@ class MainActivity : Activity() {
             library.addView(empty)
             return
         }
-        val visible = if (!showAllRecordings) shown.take(60) else shown
+        val visible = if (!showAllRecordings) shown.take(30) else shown
         visible.forEach { library.addView(recordingRow(it), topMargin(8)) }
         if (shown.size > visible.size) {
             val remainingLabel = if (q.isBlank()) "عرض باقي التسجيلات" else "عرض باقي نتائج البحث"
@@ -1004,6 +1053,7 @@ class MainActivity : Activity() {
         savedCategoriesCache = null
         if (clearMembership) categoryMembershipCache.clear()
         categoryCountsDirty = true
+        rebuildSearchTextCache()
     }
 
     private fun defaultRecordingCategories(): Set<String> =
@@ -1035,6 +1085,7 @@ class MainActivity : Activity() {
         ).remove("category:" + recordingName).apply()
         categoryMembershipCache[recordingName] = normalized
         invalidateCategoryCounts()
+        updateSearchTextEntry(recordingName)
     }
 
     private fun ensureCategoryCounts() {
@@ -1097,8 +1148,22 @@ class MainActivity : Activity() {
         }
 
     private fun loadCategoryImage(target: ImageView, uriText: String) {
+        synchronized(categoryBitmapCache) {
+            categoryBitmapCache[uriText]?.let { cached ->
+                target.setImageBitmap(cached)
+                return
+            }
+        }
         try {
             categoryImageExecutor.execute {
+                synchronized(categoryBitmapCache) {
+                    categoryBitmapCache[uriText]?.let { cached ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && target.tag == uriText) target.setImageBitmap(cached)
+                        }
+                        return@execute
+                    }
+                }
                 var bitmap: android.graphics.Bitmap? = null
                 try {
                     val uri = Uri.parse(uriText)
@@ -1109,6 +1174,9 @@ class MainActivity : Activity() {
                     val options = BitmapFactory.Options().apply { inSampleSize = sample }
                     contentResolver.openInputStream(uri)?.use { bitmap = BitmapFactory.decodeStream(it, null, options) }
                 } catch (_: Exception) {}
+                if (bitmap != null) synchronized(categoryBitmapCache) {
+                    categoryBitmapCache[uriText] = bitmap!!
+                }
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && target.tag == uriText && bitmap != null) {
                         target.setImageBitmap(bitmap)
@@ -1192,11 +1260,12 @@ class MainActivity : Activity() {
             handler.postDelayed({ showCategoryEditor() }, 60)
         }, topMargin(7))
         val dialog = dialogBuilder().setTitle("تصنيفات التسجيل")
-            .setView(content).setPositiveButton("تم", null).create()
+            .setView(content).create()
         recordingCategoryDialog = dialog
         dialog.setOnDismissListener {
             if (recordingCategoryDialog === dialog) recordingCategoryDialog = null
         }
+        dialog.setCanceledOnTouchOutside(true)
         dialog.show()
     }
 
@@ -1451,8 +1520,12 @@ class MainActivity : Activity() {
             categoryManagerDialog?.dismiss()
             handler.postDelayed({ showCategoryEditor() }, 70)
         }.apply { textSize = 22f }
+        val closeButton = smallAction("×", controlColor(), primaryTextColor(), "إغلاق اللوحة") {
+            categoryManagerDialog?.dismiss()
+        }.apply { textSize = 22f }
         searchRow.addView(categorySearch, LinearLayout.LayoutParams(0, -2, 1f))
-        searchRow.addView(addButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(6) })
+        searchRow.addView(addButton, LinearLayout.LayoutParams(dp(40), dp(42)).apply { marginStart = dp(5) })
+        searchRow.addView(closeButton, LinearLayout.LayoutParams(dp(40), dp(42)))
         content.addView(searchRow)
 
         val filters = selectedCategoryFilters().toMutableSet()
@@ -1641,11 +1714,12 @@ class MainActivity : Activity() {
         content.addView(settingsRow)
 
         val dialog = dialogBuilder().setTitle("لوحة التحكم")
-            .setView(content).setPositiveButton("تم", null).create()
+            .setView(content).create()
         categoryManagerDialog = dialog
         dialog.setOnDismissListener {
             if (categoryManagerDialog === dialog) categoryManagerDialog = null
         }
+        dialog.setCanceledOnTouchOutside(true)
         dialog.show()
     }
 
@@ -1657,13 +1731,39 @@ class MainActivity : Activity() {
         preloadedPlayer = mp
         preloadedUri = uri
         preloadedReady = false
+        configurePlaybackPlayer(mp, uri)
         try {
-            configurePlaybackPlayer(mp, uri)
-            mp.setDataSource(this, uri)
-            mp.prepareAsync()
+            playbackIoExecutor.execute {
+                try {
+                    mp.setDataSource(this, uri)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed &&
+                            (preloadedPlayer === mp || player === mp) &&
+                            (preloadedUri == uri || activePlaybackUri == uri)) {
+                            try { mp.prepareAsync() }
+                            catch (_: Exception) { handlePlaybackPreparationFailure(mp, uri) }
+                        } else {
+                            try { mp.release() } catch (_: Exception) {}
+                        }
+                    }
+                } catch (_: Exception) {
+                    runOnUiThread { handlePlaybackPreparationFailure(mp, uri) }
+                }
+            }
         } catch (_: Exception) {
-            if (preloadedPlayer === mp) releasePreloadedPlayer()
-            else try { mp.release() } catch (_: Exception) {}
+            handlePlaybackPreparationFailure(mp, uri)
+        }
+    }
+
+    private fun handlePlaybackPreparationFailure(mp: MediaPlayer, uri: Uri) {
+        when {
+            preloadedPlayer === mp -> releasePreloadedPlayer()
+            player === mp && activePlaybackUri == uri -> {
+                stopPlayer()
+                renderLibrary()
+                toast("تعذّر تجهيز التسجيل للتشغيل")
+            }
+            else -> try { mp.release() } catch (_: Exception) {}
         }
     }
 
@@ -1756,25 +1856,33 @@ class MainActivity : Activity() {
             preloadedPlayer = null
             preloadedUri = null
             preloadedReady = false
-            if (isPlayerPrepared && cached != null) {
-                onPlaybackPrepared(cached, doc.uri)
-            }
+            if (isPlayerPrepared && cached != null) onPlaybackPrepared(cached, doc.uri)
             return
         }
 
-        // Release an unrelated preloaded file so only one decoder is kept alive.
         releasePreloadedPlayer()
+        val mp = MediaPlayer()
+        player = mp
+        isPlayerPrepared = false
+        configurePlaybackPlayer(mp, doc.uri)
         try {
-            val mp = MediaPlayer()
-            player = mp
-            isPlayerPrepared = false
-            configurePlaybackPlayer(mp, doc.uri)
-            mp.setDataSource(this, doc.uri)
-            mp.prepareAsync()
+            playbackIoExecutor.execute {
+                try {
+                    mp.setDataSource(this, doc.uri)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && player === mp && activePlaybackUri == doc.uri) {
+                            try { mp.prepareAsync() }
+                            catch (_: Exception) { handlePlaybackPreparationFailure(mp, doc.uri) }
+                        } else {
+                            try { mp.release() } catch (_: Exception) {}
+                        }
+                    }
+                } catch (_: Exception) {
+                    runOnUiThread { handlePlaybackPreparationFailure(mp, doc.uri) }
+                }
+            }
         } catch (_: Exception) {
-            stopPlayer()
-            renderLibrary()
-            toast("تعذّر تشغيل الملف")
+            handlePlaybackPreparationFailure(mp, doc.uri)
         }
     }
 
@@ -1981,9 +2089,12 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(progressTask)
         handler.removeCallbacks(deferredLibraryRender)
+        handler.removeCallbacks(searchRenderTask)
         stopPlayer()
         releasePreloadedPlayer()
         categoryImageExecutor.shutdownNow()
+        playbackIoExecutor.shutdownNow()
+        synchronized(categoryBitmapCache) { categoryBitmapCache.clear() }
         super.onDestroy()
     }
 }

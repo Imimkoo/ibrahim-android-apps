@@ -29,12 +29,6 @@ jobs:
       - name: Build debug APK
         working-directory: voice-recorder
         run: gradle assembleDebug
-      - name: Upload APK build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: sawt-voice-recorder-v5.2
-          path: voice-recorder/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
       - name: Publish APK as GitHub release asset
         if: github.event_name == 'push'
         env:

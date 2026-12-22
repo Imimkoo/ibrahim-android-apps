@@ -732,7 +732,7 @@ class MainActivity : Activity() {
             return
         }
         countLabel.text = "…"
-        Thread({
+        fileIoExecutor.execute {
             var failed = false
             val found = try {
                 root.listFiles().filter {
@@ -772,7 +772,7 @@ class MainActivity : Activity() {
                 renderLibrary()
                 if (!isRecording && !isPaused) preloadLatestRecording()
             }
-        }, "Sawt-Library-Scan").start()
+        }
     }
 
     private fun rebuildSearchTextCache() {

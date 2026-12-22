@@ -361,7 +361,7 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     showAllRecordings = false
                     handler.removeCallbacks(searchRenderTask)
-                    handler.postDelayed(searchRenderTask, 170)
+                    handler.postDelayed(searchRenderTask, 40)
                 }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
@@ -529,7 +529,9 @@ class MainActivity : Activity() {
     }
 
     private fun rootFolder(): DocumentFile? = treeUri?.let { DocumentFile.fromTreeUri(this, it) }
-    private fun findRecording(name: String): DocumentFile? = rootFolder()?.findFile(name)?.takeIf { it.isFile }
+    private fun findRecording(name: String): DocumentFile? =
+        recordings.firstOrNull { it.name == name && it.isFile }
+            ?: rootFolder()?.findFile(name)?.takeIf { it.isFile }
     private fun startNewRecording() {
         val root = rootFolder()
         if (root == null) { toast("اختَر مجلد التسجيلات أولًا"); chooseSaveFolder(); return }
@@ -1435,7 +1437,7 @@ class MainActivity : Activity() {
                 pendingCategoryDraftName = null
                 pendingCategoryDraftEmoji = null
                 pendingCategoryDraftImage = null
-                renderLibrary()
+                scheduleLibraryRender()
                 categoryEditorSaveCompleted = true
                 toast(if (oldName == null) "تم إنشاء التصنيف" else "تم حفظ التصنيف")
                 dialog.dismiss()
@@ -1485,7 +1487,7 @@ class MainActivity : Activity() {
                     .remove("category_icon:" + category).remove("category_image:" + category)
                     .apply()
                 invalidateCategoryCaches()
-                renderLibrary()
+                scheduleLibraryRender()
                 deleted = true
                 toast("تم حذف التصنيف من غير حذف أي تسجيل")
             }.create()

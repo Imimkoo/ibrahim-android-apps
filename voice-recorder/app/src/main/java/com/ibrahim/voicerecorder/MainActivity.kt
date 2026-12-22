@@ -693,11 +693,12 @@ class MainActivity : Activity() {
             recordButton.alpha = if (busy || activeName != null) 0.4f else 1f
         }
         if (::stopButton.isInitialized) {
-            stopButton.isEnabled = busy
-            stopButton.alpha = if (busy) 1f else 0.4f
+            val canStop = isRecording || isPaused || finishRequested
+            stopButton.isEnabled = canStop
+            stopButton.alpha = if (canStop) 1f else 0.4f
         }
         if (::recordStatus.isInitialized) {
-            recordStatus.text = when { isRecording -> "●  يسجّل"; isPaused -> "Ⅱ  متوقف مؤقتًا"; else -> "جاهز" }
+            recordStatus.text = when { isPreparingRecording -> "جارٍ تجهيز ملف التسجيل…"; isRecording -> "●  يسجّل"; isPaused -> "Ⅱ  متوقف مؤقتًا"; else -> "جاهز" }
             recordStatus.setTextColor(if (isRecording) recordColor() else secondaryTextColor())
         }
         if (::wave.isInitialized) {
@@ -711,6 +712,7 @@ class MainActivity : Activity() {
     private fun updateAudioIndicator() {
         if (!::recordStatus.isInitialized) return
         val label = when {
+            isPreparingRecording -> "جارٍ تجهيز ملف التسجيل…"
             isRecording && inputLevel >= 0.035f -> "●  صوت"
             isRecording -> "●  يسجّل"
             isPaused -> "Ⅱ  متوقف مؤقتًا"

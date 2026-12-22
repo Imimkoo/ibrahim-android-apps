@@ -5,6 +5,10 @@ on:
     paths:
       - "voice-recorder/**"
       - ".github/workflows/build-voice-recorder.yml"
+  pull_request:
+    paths:
+      - "voice-recorder/**"
+      - ".github/workflows/build-voice-recorder.yml"
   workflow_dispatch:
 
 permissions:
@@ -26,9 +30,10 @@ jobs:
         working-directory: voice-recorder
         run: gradle assembleDebug
       - name: Publish APK as GitHub release asset
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create voice-recorder-v5.1 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
-            --title "Sawt Voice Recorder v5.1" \
-            --notes "Recorder v5.1: responsive search with a prebuilt search index and debounced updates, reduced visible row work, category image bitmap caching, and moved legacy folder scans and audio data-source setup off the UI thread. Removed the redundant Done button from the categories control panel and assignment picker; selections continue to apply immediately."
+          gh release create voice-recorder-v5.2 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
+            --title "Sawt Voice Recorder v5.2 — Instant Actions" \
+            --notes "Performance pass: 40ms search response, in-memory recording lookup before SAF fallback, and deferred category-list rendering. Build is available for testing." || gh release upload voice-recorder-v5.2 voice-recorder/app/build/outputs/apk/debug/app-debug.apk --clobber

@@ -30,7 +30,7 @@ jobs:
         working-directory: voice-recorder
         run: gradle assembleDebug
       - name: Publish APK as GitHub release asset
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

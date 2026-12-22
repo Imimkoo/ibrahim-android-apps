@@ -93,6 +93,7 @@ class MainActivity : Activity() {
     private var reopenAssignmentAfterEditor: String? = null
     private val categoryImageExecutor = Executors.newFixedThreadPool(2)
     private val playbackIoExecutor = Executors.newSingleThreadExecutor()
+    private val fileIoExecutor = Executors.newSingleThreadExecutor()
     private val deferredLibraryRender = object : Runnable {
         override fun run() { renderLibrary() }
     }
@@ -976,42 +977,77 @@ class MainActivity : Activity() {
         box.addView(label("لتعديل التصنيفات اضغط على صورة التصنيف في بطاقة التسجيل.", 11f, secondaryTextColor())
             .apply { setPadding(0, dp(5), 0, 0) })
         box.addView(note, LinearLayout.LayoutParams(-1, dp(100)).apply { topMargin = dp(10) })
-        dialogBuilder().setTitle("تفاصيل التسجيل").setView(box).setNegativeButton("إلغاء", null)
-            .setPositiveButton("حفظ") { _, _ ->
+        val dialog = dialogBuilder().setTitle("تفاصيل التسجيل").setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("حفظ", null).create()
+        dialog.setOnShowListener {
+            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            save.setOnClickListener {
                 val entered = title.text.toString().trim().ifBlank { "تسجيل صوتي" }
+                val noteValue = note.text.toString().trim()
                 val safeBase = sanitizeFileBase(entered)
                 val extension = if (name.endsWith(".aac", true)) ".aac" else ".wav"
                 val newName = safeBase + extension
                 val root = rootFolder()
-                if (root == null) { toast("مجلد التسجيلات غير متاح"); return@setPositiveButton }
-                val collision = root.findFile(newName)
-                if (newName != name && collision != null && collision.uri != doc.uri) {
-                    toast("يوجد ملف آخر بالاسم ده، اختَر اسمًا مختلفًا"); return@setPositiveButton
-                }
+                if (root == null) { toast("مجلد التسجيلات غير متاح"); return@setOnClickListener }
                 val oldFormat = prefs.getString("format:$name", if (extension == ".aac") "aac" else "wav") ?: "wav"
                 val oldBitrate = prefs.getInt("bitrate:$name", 96000)
                 val oldElapsed = prefs.getLong("elapsed:$name", 0L)
                 val assigned = recordingCategories(name)
-                val renamed = if (newName == name) true else doc.renameTo(newName)
-                if (!renamed) { toast("تعذّر تغيير اسم الملف في مجلد التسجيلات"); return@setPositiveButton }
-                val updated = root.findFile(newName) ?: doc
-                prefs.edit()
-                    .remove("title:$name").remove("note:$name")
-                    .remove("categories_for:$name").remove("category:$name")
-                    .remove("format:$name").remove("bitrate:$name").remove("elapsed:$name")
-                    .putString("title:$newName", entered)
-                    .putString("note:$newName", note.text.toString().trim())
-                    .putStringSet("categories_for:$newName", HashSet(assigned))
-                    .putString("format:$newName", oldFormat)
-                    .putInt("bitrate:$newName", oldBitrate)
-                    .putLong("elapsed:$newName", oldElapsed).apply()
-                categoryMembershipCache.remove(name)
-                categoryMembershipCache[newName] = assigned
-                invalidateCategoryCounts()
-                selected = updated
-                refreshLibrary()
-                toast(if (newName == name) "تم حفظ الاسم والملحوظة" else "تم تغيير اسم الملف وحفظ تفاصيله")
-            }.show()
+                save.isEnabled = false
+                save.text = "جارٍ الحفظ…"
+                try {
+                    fileIoExecutor.execute {
+                        var failure: String? = null
+                        var updated: DocumentFile? = null
+                        try {
+                            val collision = root.findFile(newName)
+                            if (newName != name && collision != null && collision.uri != doc.uri) {
+                                failure = "يوجد ملف آخر بالاسم ده، اختَر اسمًا مختلفًا"
+                            } else {
+                                val renamed = if (newName == name) true else doc.renameTo(newName)
+                                if (!renamed) failure = "تعذّر تغيير اسم الملف في مجلد التسجيلات"
+                                else {
+                                    updated = root.findFile(newName) ?: doc
+                                    prefs.edit()
+                                        .remove("title:$name").remove("note:$name")
+                                        .remove("categories_for:$name").remove("category:$name")
+                                        .remove("format:$name").remove("bitrate:$name").remove("elapsed:$name")
+                                        .putString("title:$newName", entered)
+                                        .putString("note:$newName", noteValue)
+                                        .putStringSet("categories_for:$newName", HashSet(assigned))
+                                        .putString("format:$newName", oldFormat)
+                                        .putInt("bitrate:$newName", oldBitrate)
+                                        .putLong("elapsed:$newName", oldElapsed).apply()
+                                }
+                            }
+                        } catch (_: Exception) {
+                            failure = "تعذّر حفظ التعديلات. حاول مرة أخرى."
+                        }
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            if (failure != null || updated == null) {
+                                save.isEnabled = true
+                                save.text = "حفظ"
+                                toast(failure ?: "تعذّر حفظ التسجيل")
+                            } else {
+                                categoryMembershipCache.remove(name)
+                                categoryMembershipCache[newName] = assigned
+                                invalidateCategoryCounts()
+                                selected = updated
+                                refreshLibrary()
+                                dialog.dismiss()
+                                toast(if (newName == name) "تم حفظ الاسم والملحوظة" else "تم تغيير اسم الملف وحفظ تفاصيله")
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    save.isEnabled = true
+                    save.text = "حفظ"
+                    toast("تعذّر بدء عملية الحفظ")
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun sanitizeFileBase(value: String): String {
@@ -1026,18 +1062,47 @@ class MainActivity : Activity() {
         if (activeUri == doc.uri && (isRecording || isPaused)) {
             toast("أنهِ التسجيل الحالي قبل حذفه"); return
         }
-        dialogBuilder().setTitle("حذف التسجيل؟").setMessage("سيتم حذف «${displayTitle(name)}» نهائيًا من مجلد الملفات.")
-            .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
-                if (activePlaybackUri == doc.uri || selected?.uri == doc.uri) stopPlayer()
-                if (doc.delete()) {
-                    prefs.edit().remove("title:$name").remove("note:$name").remove("categories_for:$name")
-                        .remove("category:$name").remove("format:$name").remove("bitrate:$name").remove("elapsed:$name").apply()
-                    categoryMembershipCache.remove(name)
-                    invalidateCategoryCounts()
-                    if (selected?.uri == doc.uri) selected = null
-                    refreshLibrary(); toast("تم حذف التسجيل من المجلد")
-                } else toast("تعذّر حذف الملف")
-            }.show()
+        val dialog = dialogBuilder().setTitle("حذف التسجيل؟")
+            .setMessage("سيتم حذف «${displayTitle(name)}» نهائيًا من مجلد الملفات.")
+            .setNegativeButton("إلغاء", null).setPositiveButton("حذف", null).create()
+        dialog.setOnShowListener {
+            val delete = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            delete.setOnClickListener {
+                if (activePlaybackUri == doc.uri) stopPlayer()
+                delete.isEnabled = false
+                delete.text = "جارٍ الحذف…"
+                try {
+                    fileIoExecutor.execute {
+                        val removed = try { doc.delete() } catch (_: Exception) { false }
+                        if (removed) {
+                            prefs.edit().remove("title:$name").remove("note:$name").remove("categories_for:$name")
+                                .remove("category:$name").remove("format:$name").remove("bitrate:$name")
+                                .remove("elapsed:$name").apply()
+                        }
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            if (removed) {
+                                categoryMembershipCache.remove(name)
+                                invalidateCategoryCounts()
+                                if (selected?.uri == doc.uri) selected = null
+                                dialog.dismiss()
+                                refreshLibrary()
+                                toast("تم حذف التسجيل من المجلد")
+                            } else {
+                                delete.isEnabled = true
+                                delete.text = "حذف"
+                                toast("تعذّر حذف الملف")
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    delete.isEnabled = true
+                    delete.text = "حذف"
+                    toast("تعذّر بدء عملية الحذف")
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun savedCategories(): List<String> {
@@ -2096,6 +2161,7 @@ class MainActivity : Activity() {
         releasePreloadedPlayer()
         categoryImageExecutor.shutdownNow()
         playbackIoExecutor.shutdownNow()
+        fileIoExecutor.shutdownNow()
         synchronized(categoryBitmapCache) { categoryBitmapCache.clear() }
         super.onDestroy()
     }

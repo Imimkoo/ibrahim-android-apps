@@ -125,6 +125,7 @@ class MainActivity : Activity() {
     private var activeBitrate: Int = 96000
     private var isRecording = false
     private var isPaused = false
+    private var isPreparingRecording = false
     private var finishRequested = false
     private var segmentStartedAt = 0L
     private var elapsedBeforeSegment = 0L
@@ -536,28 +537,58 @@ class MainActivity : Activity() {
     private fun startNewRecording() {
         val root = rootFolder()
         if (root == null) { toast("اختَر مجلد التسجيلات أولًا"); chooseSaveFolder(); return }
-        if (isRecording || isPaused) { toast("أنهِ التسجيل الحالي أولًا"); return }
+        if (isRecording || isPaused || isPreparingRecording) {
+            toast("انتظر انتهاء العملية الحالية"); return
+        }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val format = selectedFormat()
         val extension = if (format == "aac") "aac" else "wav"
         val mime = if (format == "aac") "audio/aac" else "audio/wav"
-        val name = "audio_$stamp.$extension"
-        val doc = root.createFile(mime, name)
-        if (doc == null) { toast("لم يمكن إنشاء الملف في المجلد المختار"); return }
+        val name = "audio_${stamp}.$extension"
         val enteredTitle = titleInput.text.toString().trim()
+        val enteredNote = noteInput.text.toString().trim()
         val suggested = "تسجيل " + SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date())
-        prefs.edit().putString("title:$name", enteredTitle.ifBlank { suggested })
-            .putString("note:$name", noteInput.text.toString().trim())
-            .putStringSet("categories_for:$name", HashSet(defaultRecordingCategories()))
-            .putString("format:$name", format).putInt("bitrate:$name", selectedBitrate())
-            .putLong("elapsed:$name", 0L).apply()
-        titleInput.setText("")
-        noteInput.setText("")
-        detailsExpanded = false
-        detailsFields.visibility = View.GONE
-        detailsToggle.text = "＋ اسم وملحوظة (اختياري)"
-        selected = doc
-        beginCapture(doc, false)
+        val categories = HashSet(defaultRecordingCategories())
+        val bitrate = selectedBitrate()
+
+        isPreparingRecording = true
+        recordStatus.text = "جارٍ تجهيز ملف التسجيل…"
+        updateControls()
+        try {
+            fileIoExecutor.execute {
+                val doc = try { root.createFile(mime, name) } catch (_: Exception) { null }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        if (doc != null) fileIoExecutor.execute { try { doc.delete() } catch (_: Exception) {} }
+                        return@runOnUiThread
+                    }
+                    isPreparingRecording = false
+                    if (doc == null) {
+                        recordStatus.text = "تعذّر إنشاء ملف التسجيل"
+                        updateControls()
+                        toast("لم يمكن إنشاء الملف في المجلد المختار")
+                        return@runOnUiThread
+                    }
+                    prefs.edit().putString("title:$name", enteredTitle.ifBlank { suggested })
+                        .putString("note:$name", enteredNote)
+                        .putStringSet("categories_for:$name", categories)
+                        .putString("format:$name", format).putInt("bitrate:$name", bitrate)
+                        .putLong("elapsed:$name", 0L).apply()
+                    titleInput.setText("")
+                    noteInput.setText("")
+                    detailsExpanded = false
+                    detailsFields.visibility = View.GONE
+                    detailsToggle.text = "＋ اسم وملحوظة (اختياري)"
+                    selected = doc
+                    updateControls()
+                    beginCapture(doc, false)
+                }
+            }
+        } catch (_: Exception) {
+            isPreparingRecording = false
+            updateControls()
+            toast("تعذّر بدء تجهيز التسجيل")
+        }
     }
 
     private fun beginCapture(doc: DocumentFile, continuing: Boolean) {
@@ -656,7 +687,7 @@ class MainActivity : Activity() {
         if (::pauseCaption.isInitialized) pauseCaption.text = if (isPaused) "متابعة" else "إيقاف مؤقت"
         pauseButton.alpha = if (activeName == null) 0.42f else 1f
         pauseButton.isEnabled = activeName != null
-        val busy = isRecording || isPaused || finishRequested
+        val busy = isRecording || isPaused || finishRequested || isPreparingRecording
         if (::recordButton.isInitialized) {
             recordButton.isEnabled = !busy && activeName == null
             recordButton.alpha = if (busy || activeName != null) 0.4f else 1f

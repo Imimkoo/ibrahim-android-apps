@@ -9,8 +9,8 @@ android {
         applicationId = "com.ibrahim.voicerecorder"
         minSdk = 23
         targetSdk = 35
-        versionCode = 14
-        versionName = "4.9"
+        versionCode = 15
+        versionName = "5.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -29,6 +29,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create voice-recorder-v4.9 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
-            --title "Sawt Voice Recorder v4.9" \
-            --notes "Recorder v4.9: adds multiple categories per recording, tap-to-assign categories from the recording card, custom category images from the phone gallery or emojis from the keyboard, per-category recording counts, and automatic category assignment for new recordings. Removes the redundant categories gear and uses the category filter strip as the management entry point. Preserves direct-to-folder audio storage and same-file resume, AAC/WAV formats, and preloaded playback."
+          gh release create voice-recorder-v5.0 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
+            --title "Sawt Voice Recorder v5.0" \
+            --notes "Recorder v5.0: unified the green AAC/WAV badge with one control panel, removed the redundant gear, streamlined category editing to a single emoji/photo picker, added cached category counts and membership, prevented duplicate panels, and applied category checkbox changes immediately. Keeps direct-to-folder recording, same-file resume, AAC/WAV, and playback preload."

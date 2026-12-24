@@ -1,4 +1,4 @@
-name: Inspect VPNBook OpenVPN config delivery
+name: Verify VPNBook server configuration ZIPs
 
 on:
   push:
@@ -9,54 +9,21 @@ permissions:
   contents: read
 
 jobs:
-  inspect:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
-      - name: Download public VPNBook page and its Next.js chunks
+      - name: Test official server configuration bundles
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 --connect-timeout 20 --max-time 90 \
-            -A "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36" \
-            "https://www.vpnbook.com/freevpn/openvpn" -o /tmp/vpnbook.html
-          python3 - <<'PY'
-          from html.parser import HTMLParser
-          from urllib.parse import urljoin
-          import pathlib, urllib.request
-          class Parser(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.src=[]
-              def handle_starttag(self, tag, attrs):
-                  if tag == "script":
-                      a=dict(attrs)
-                      if a.get("src"): self.src.append(a["src"])
-          p=Parser()
-          p.feed(pathlib.Path("/tmp/vpnbook.html").read_text(errors="replace"))
-          print("SCRIPT_COUNT",len(p.src))
-          pathlib.Path("/tmp/script-urls.txt").write_text("\n".join(p.src))
-          for i,src in enumerate(p.src):
-              url=urljoin("https://www.vpnbook.com/",src)
-              try:
-                  req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0"})
-                  data=urllib.request.urlopen(req,timeout=30).read()
-                  pathlib.Path(f"/tmp/chunk-{i}.js").write_bytes(data)
-                  print("FETCHED",i,len(data),url)
-              except Exception as e:
-                  print("FAILED",url,str(e))
-          PY
-
-      - name: Search chunks for config API, downloads and live credentials
-        run: |
-          set -euo pipefail
-          echo "=== Download endpoints / profile routes ==="
-          grep -RohE '.{0,120}(/api/[A-Za-z0-9_?=/.-]+|\.ovpn|\.zip|openvpn.{0,70}(download|config)|download.{0,70}(openvpn|config)).{0,160}' /tmp/chunk-*.js \
-            | head -n 240 || true
-          echo "=== Fetch calls and API paths ==="
-          grep -RohE '.{0,100}(fetch\(|axios\.|/api/|FormData\(|createObjectURL|\.zip|\.ovpn).{0,180}' /tmp/chunk-*.js \
-            | head -n 260 || true
-          echo "=== Password / server data references ==="
-          grep -RohE '.{0,120}(password|username|vpnbook|server|tcp443|UDP|TCP).{0,180}' /tmp/chunk-*.js \
-            | head -n 260 || true
-          echo "=== Full embedded initial state markers ==="
-          grep -oE '"[^"]*(config|download|password|server)[^"]*"' /tmp/vpnbook.html | sort -u | head -n 180 || true
+          base="https://www.vpnbook.com/free-openvpn-account"
+          for code in US1 US2 CA149 CA196 UK205 UK68 DE20 DE220 FR200 FR231; do
+            url="$base/VPNBook.com-OpenVPN-$code.zip"
+            status=$(curl -sSL -A "Mozilla/5.0" --connect-timeout 15 --max-time 60 -o "/tmp/$code.zip" -w "%{http_code}" "$url" || true)
+            bytes=$(stat -c%s "/tmp/$code.zip" 2>/dev/null || echo 0)
+            echo "$code HTTP=$status bytes=$bytes"
+            if [ "$status" = "200" ] && unzip -t "/tmp/$code.zip" >/dev/null 2>&1; then
+              echo "$code VALID_ZIP"
+              unzip -Z1 "/tmp/$code.zip" | head -n 20
+            fi
+          done

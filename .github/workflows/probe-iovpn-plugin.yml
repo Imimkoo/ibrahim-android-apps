@@ -1,0 +1,49 @@
+name: Inspect public iOVPN profile-provider implementation
+
+on:
+  push:
+    paths:
+      - ".github/workflows/probe-iovpn-plugin.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the publicly listed Canada VPN plugin APK
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 --connect-timeout 20 --max-time 180 \
+            -A "Mozilla/5.0" \
+            "https://d.apkpure.net/b/APK/com.lwfd.canadavpn?version=latest" \
+            -o /tmp/canada-plugin.apk
+          echo "Downloaded bytes: $(stat -c%s /tmp/canada-plugin.apk)"
+          echo "SHA-256: $(sha256sum /tmp/canada-plugin.apk | cut -d' ' -f1)"
+          unzip -t /tmp/canada-plugin.apk | tail -n 2
+
+      - name: Install JADX
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 --connect-timeout 20 --max-time 120 \
+            "https://github.com/skylot/jadx/releases/download/v1.5.2/jadx-1.5.2.zip" \
+            -o /tmp/jadx.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+
+      - name: Extract server-provider endpoints and OpenVPN handoff
+        run: |
+          set -euo pipefail
+          /tmp/jadx/bin/jadx --no-res --deobf -d /tmp/canada-decompiled /tmp/canada-plugin.apk >/tmp/jadx.log 2>&1 || true
+          echo "=== Network endpoints ==="
+          grep -RniE 'https?://|/api/|/server|/profile|\.ovpn|openvpn' /tmp/canada-decompiled/sources /tmp/canada-decompiled/resources 2>/dev/null \
+            | grep -vE 'schemas\.android|developer\.android|w3\.org|google\.com|facebook\.com' \
+            | head -n 220 || true
+          echo "=== HTTP / networking classes ==="
+          grep -RniE 'OkHttp|HttpURLConnection|Retrofit|Volley|WebView|Request\.Builder|enqueue\(|execute\(' /tmp/canada-decompiled/sources 2>/dev/null \
+            | head -n 120 || true
+          echo "=== Manifest / package summary ==="
+          grep -RniE 'package=|uses-permission|INTERNET|ACCESS_NETWORK_STATE' /tmp/canada-decompiled/resources 2>/dev/null | head -n 60 || true

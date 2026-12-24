@@ -1,0 +1,29 @@
+name: Inspect VPNBook public OpenVPN download flow
+
+on:
+  push:
+    paths:
+      - ".github/workflows/probe-vpnbook.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Inspect official VPNBook OpenVPN page
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --connect-timeout 20 --max-time 90 \
+            -A "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36" \
+            "https://www.vpnbook.com/freevpn/openvpn" -o /tmp/vpnbook.html
+          echo "=== Download/config-related HTML ==="
+          grep -inE 'download|config|ovpn|zip|server|password|username|csrf|token|ajax|fetch\(' /tmp/vpnbook.html | head -n 240 || true
+          echo "=== Script sources ==="
+          grep -oE '<script[^>]+src=["'"'][^"'"']+' /tmp/vpnbook.html | sed -E 's/.*src=["'"']//g' | sort -u | head -n 100 || true
+          echo "=== Form controls ==="
+          grep -oE '<form[^>]*>|<input[^>]*>|<select[^>]*>|<option[^>]*>|<button[^>]*>[^<]*' /tmp/vpnbook.html | head -n 160 || true
+          echo "=== Current server credentials text ==="
+          grep -ioE 'vpnbook.{0,100}|[A-Za-z0-9]{7,16}' /tmp/vpnbook.html | tail -n 80 || true

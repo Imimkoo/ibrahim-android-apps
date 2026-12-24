@@ -1,4 +1,4 @@
-name: Verify VPNBook server configuration ZIPs
+name: Verify VPNBook official OpenVPN API
 
 on:
   push:
@@ -9,21 +9,30 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  probe:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Test official server configuration bundles
+      - name: Test official OpenVPN bundle API
         run: |
           set -euo pipefail
-          base="https://www.vpnbook.com/free-openvpn-account"
-          for code in US1 US2 CA149 CA196 UK205 UK68 DE20 DE220 FR200 FR231; do
-            url="$base/VPNBook.com-OpenVPN-$code.zip"
-            status=$(curl -sSL -A "Mozilla/5.0" --connect-timeout 15 --max-time 60 -o "/tmp/$code.zip" -w "%{http_code}" "$url" || true)
-            bytes=$(stat -c%s "/tmp/$code.zip" 2>/dev/null || echo 0)
-            echo "$code HTTP=$status bytes=$bytes"
-            if [ "$status" = "200" ] && unzip -t "/tmp/$code.zip" >/dev/null 2>&1; then
-              echo "$code VALID_ZIP"
-              unzip -Z1 "/tmp/$code.zip" | head -n 20
-            fi
+          for host in us16.vpnbook.com ca149.vpnbook.com ca196.vpnbook.com uk205.vpnbook.com de20.vpnbook.com fr200.vpnbook.com; do
+            for protocol in tcp443 tcp80 udp53 udp25000; do
+              name=$(echo "$host-$protocol" | tr '.' '-')
+              url="https://www.vpnbook.com/api/openvpn?hostname=$host&protocol=$protocol"
+              code=$(curl -sSL --retry 1 -A "Mozilla/5.0" --connect-timeout 15 --max-time 60 \
+                -D "/tmp/$name.headers" -o "/tmp/$name.body" -w "%{http_code}" "$url" || true)
+              size=$(stat -c%s "/tmp/$name.body" 2>/dev/null || echo 0)
+              type=$(grep -i '^content-type:' "/tmp/$name.headers" | tail -n 1 | tr -d '\r' || true)
+              echo "$host $protocol HTTP=$code bytes=$size $type"
+              file "/tmp/$name.body" || true
+              if [ "$code" = "200" ] && unzip -t "/tmp/$name.body" >/dev/null 2>&1; then
+                echo "VALID_ZIP $host $protocol"
+                unzip -Z1 "/tmp/$name.body" | head -n 10
+              fi
+            done
+          done
+          echo "=== API response body sample ==="
+          for f in /tmp/us16-vpnbook-com-tcp443.body /tmp/ca149-vpnbook-com-tcp443.body; do
+            [ -f "$f" ] && head -c 1000 "$f" || true
           done

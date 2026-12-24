@@ -1,4 +1,4 @@
-name: Verify VPNBook official OpenVPN API
+name: Inspect VPNBook profile and rotating credential format
 
 on:
   push:
@@ -9,30 +9,35 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
-      - name: Test official OpenVPN bundle API
+      - name: Fetch one official profile and VPNBook credentials page
         run: |
           set -euo pipefail
-          for host in us16.vpnbook.com ca149.vpnbook.com ca196.vpnbook.com uk205.vpnbook.com de20.vpnbook.com fr200.vpnbook.com; do
-            for protocol in tcp443 tcp80 udp53 udp25000; do
-              name=$(echo "$host-$protocol" | tr '.' '-')
-              url="https://www.vpnbook.com/api/openvpn?hostname=$host&protocol=$protocol"
-              code=$(curl -sSL --retry 1 -A "Mozilla/5.0" --connect-timeout 15 --max-time 60 \
-                -D "/tmp/$name.headers" -o "/tmp/$name.body" -w "%{http_code}" "$url" || true)
-              size=$(stat -c%s "/tmp/$name.body" 2>/dev/null || echo 0)
-              type=$(grep -i '^content-type:' "/tmp/$name.headers" | tail -n 1 | tr -d '\r' || true)
-              echo "$host $protocol HTTP=$code bytes=$size $type"
-              file "/tmp/$name.body" || true
-              if [ "$code" = "200" ] && unzip -t "/tmp/$name.body" >/dev/null 2>&1; then
-                echo "VALID_ZIP $host $protocol"
-                unzip -Z1 "/tmp/$name.body" | head -n 10
-              fi
-            done
-          done
-          echo "=== API response body sample ==="
-          for f in /tmp/us16-vpnbook-com-tcp443.body /tmp/ca149-vpnbook-com-tcp443.body; do
-            [ -f "$f" ] && head -c 1000 "$f" || true
-          done
+          curl -fsSL -A "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36" \
+            "https://www.vpnbook.com/api/openvpn?hostname=ca149.vpnbook.com&protocol=tcp443" -o /tmp/ca149.ovpn
+          curl -fsSL -A "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36" \
+            "https://www.vpnbook.com/freevpn/openvpn" -o /tmp/page.html
+          echo "=== OpenVPN config (credential fields only redacted) ==="
+          sed -E 's/(auth-user-pass).*/\1 [REDACTED]/' /tmp/ca149.ovpn
+          echo "=== Credential page text around credentials ==="
+          python3 - <<'PY'
+          import html,re
+          s=open('/tmp/page.html',encoding='utf-8',errors='replace').read()
+          for marker in ['VPN Credentials','Password','Last updated:']:
+              i=s.find(marker)
+              print(marker, "found" if i>=0 else "not found")
+              if i>=0:
+                  print(re.sub(r'\s+',' ',html.unescape(s[max(0,i-180):i+420]))[:650])
+          # Try extracting the value rendered just after the visible Password label.
+          patterns=[
+              r'Password.{0,180}?</[^>]+>\s*<[^>]+>([A-Za-z0-9]{6,32})</',
+              r'Password.{0,180}?([A-Za-z0-9]{6,32})',
+          ]
+          for p in patterns:
+              m=re.search(p,s,re.I|re.S)
+              print("PASSWORD_PATTERN", "matched" if m else "not matched")
+              if m: print("PASSWORD_LENGTH",len(m.group(1)))
+          PY

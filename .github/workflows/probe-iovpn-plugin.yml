@@ -13,32 +13,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Download the publicly listed Canada VPN plugin APK
+      - name: Download Canada VPN plugin
         run: |
           set -euo pipefail
           curl -fL --retry 2 --connect-timeout 20 --max-time 180 -A "Mozilla/5.0" \
-            "https://d.apkpure.net/b/APK/com.lwfd.canadavpn?version=latest" -o /tmp/canada-plugin.apk
-          echo "Downloaded bytes: $(stat -c%s /tmp/canada-plugin.apk)"
-          echo "SHA-256: $(sha256sum /tmp/canada-plugin.apk | cut -d' ' -f1)"
-          unzip -t /tmp/canada-plugin.apk | tail -n 2
+            "https://d.apkpure.net/b/APK/com.lwfd.canadavpn?version=latest" -o /tmp/plugin.apk
+          echo "SHA256: $(sha256sum /tmp/plugin.apk | cut -d' ' -f1)"
 
       - name: Install JADX
         run: |
           set -euo pipefail
           curl -fL --retry 2 --connect-timeout 20 --max-time 120 \
             "https://github.com/skylot/jadx/releases/download/v1.5.2/jadx-1.5.2.zip" -o /tmp/jadx.zip
-          mkdir -p /tmp/jadx
-          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          mkdir -p /tmp/jadx && unzip -q /tmp/jadx.zip -d /tmp/jadx
           chmod +x /tmp/jadx/bin/jadx
 
-      - name: Decompile and print only the profile-provider code
+      - name: Inspect provider constants and file schema
         run: |
           set -euo pipefail
-          /tmp/jadx/bin/jadx --no-res --deobf -d /tmp/canada-decompiled /tmp/canada-plugin.apk >/tmp/jadx.log 2>&1 || true
-          for f in VpnConnection.java Utils.java CoroutineDownloadManager.java MainActivityKt.java; do
-            echo "===== $f ====="
-            find /tmp/canada-decompiled/sources/com/lwfd/canadavpn -name "$f" -print -quit | xargs -r sed -n '1,420p'
-          done
-          echo "===== provider constants and endpoint usages ====="
-          grep -RniE 'SERVER_API_BASE|SERVER_API_MIRROR|SERVER_API_CATEGORY|SERVER_API_LIST_URL|SERVER_API_AUTH_URL|SERVER_API_FAIL_URL|/query|/auth|/fail' \
-            /tmp/canada-decompiled/sources/com/lwfd/canadavpn 2>/dev/null | head -n 180 || true
+          /tmp/jadx/bin/jadx --show-bad-code --no-res --deobf -d /tmp/decomp /tmp/plugin.apk >/tmp/jadx.log 2>&1 || true
+          echo "=== Resource constants ==="
+          grep -RniE 'app_default_server_hostname|app_mirror_server_hostname|app_default_server_subdomain|app_default_cache_json|app_default_ovpn_filename' /tmp/decomp 2>/dev/null | head -n 120 || true
+          echo "=== Resource XML locations ==="
+          find /tmp/decomp -type f \( -name '*.xml' -o -name '*.json' \) | grep -E 'values|strings|resources' | head -n 80 || true
+          echo "=== VpnConnection.java ==="
+          sed -n '1,260p' /tmp/decomp/sources/com/lwfd/canadavpn/VpnConnection.java 2>/dev/null || true
+          echo "=== CoroutineDownloadManager profile conversion ==="
+          F=$(find /tmp/decomp/sources/com/lwfd/canadavpn -name 'CoroutineDownloadManager.java' -print -quit)
+          grep -nE 'saveOvpnToFile|writeStringToFile|convertBase64|app_default_cache_json|app_default_ovpn_filename|VpnHistory' "$F" 2>/dev/null || true
+          sed -n '/saveOvpnToFile(/,/prepareHttpsCheck(/p' "$F" 2>/dev/null | head -n 240 || true
+          echo "=== query caller / response consumer ==="
+          F2=/tmp/decomp/sources/com/lwfd/canadavpn/MainActivityKt.java
+          grep -nE 'SERVER_API_LIST_URL|CoroutineDownloadManager|DownloadResult|\.download\(' "$F2" 2>/dev/null | head -n 120 || true
+          sed -n '520,720p' "$F2" 2>/dev/null || true

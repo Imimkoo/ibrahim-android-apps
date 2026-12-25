@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build-android:
     name: Build Android APK
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - name: Checkout Ibrahim integration
@@ -112,17 +112,17 @@ jobs:
           test -s "$APK"
           mkdir -p ../ibrahim-project/dist
           cp "$APK" ../ibrahim-project/dist/Ibrahim-VPN-1.0.1-Android.apk
-          sha256sum ../ibrahim-project/dist/Ibrahim-VPN-1.0.0-Android.apk | tee ../ibrahim-project/dist/SHA256SUMS.txt
+          sha256sum ../ibrahim-project/dist/Ibrahim-VPN-1.0.1-Android.apk | tee ../ibrahim-project/dist/SHA256SUMS.txt
 
       - name: Publish installable APK release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          APK="ibrahim-project/dist/Ibrahim-VPN-1.0.0-Android.apk"
+          APK="ibrahim-project/dist/Ibrahim-VPN-1.0.1-Android.apk"
           NOTES="Single-APK Android OpenVPN client with Ibrahim Arabic UI and live VPNBook server configuration. Public shared servers may be busy or rejected by individual websites. Credentials are refreshed at connection time. See source and licensing notes in the repository."
           if gh release view ibrahim-vpn-v1.0.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload ibrahim-vpn-v1.0.0 "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload ibrahim-vpn-v1.0.1 "$APK" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create ibrahim-vpn-v1.0.0 "$APK" --repo "$GITHUB_REPOSITORY" --title "Ibrahim VPN 1.0.1 — Android" --notes "$NOTES" --latest
+            gh release create ibrahim-vpn-v1.0.1 "$APK" --repo "$GITHUB_REPOSITORY" --title "Ibrahim VPN 1.0.1 — Android" --notes "$NOTES" --latest
           fi

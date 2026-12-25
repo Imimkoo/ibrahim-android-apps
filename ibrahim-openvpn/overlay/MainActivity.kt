@@ -25,7 +25,6 @@ import de.blinkt.openvpn.LaunchVPN
 import de.blinkt.openvpn.VpnProfile
 import de.blinkt.openvpn.core.ConfigParser
 import de.blinkt.openvpn.core.ConnectionStatus
-import de.blinkt.openvpn.core.DisconnectVPN
 import de.blinkt.openvpn.core.GlobalPreferences
 import de.blinkt.openvpn.core.OpenVPNService
 import de.blinkt.openvpn.core.Preferences

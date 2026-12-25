@@ -1,0 +1,64 @@
+name: Inspect OpenVPN pushed routes and DNS
+
+on:
+  push:
+    paths:
+      - ".github/workflows/diagnose-openvpn-push.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install OpenVPN
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openvpn
+
+      - name: Download a current VPNBook profile and credentials
+        run: |
+          set -euo pipefail
+          curl -fsSL --connect-timeout 15 --max-time 40 \
+            "https://www.vpnbook.com/api/openvpn?hostname=ca149.vpnbook.com&protocol=tcp443" \
+            -o /tmp/ca.ovpn
+          curl -fsSL --connect-timeout 15 --max-time 40 \
+            "https://static.vpnbook.com/freevpn/openvpn" -o /tmp/vpnbook.html
+          python3 - <<'PY'
+          import re
+          s=open('/tmp/vpnbook.html',encoding='utf-8',errors='replace').read()
+          patterns=[
+            r'(?is)<label[^>]*>\s*Username\s*</label>\s*<div[^>]*>.*?<code[^>]*>\s*([A-Za-z0-9]{3,32})\s*</code>',
+            r'(?is)<label[^>]*>\s*Password\s*</label>\s*<div[^>]*>.*?<code[^>]*>\s*([A-Za-z0-9]{6,32})\s*</code>'
+          ]
+          vals=[]
+          for p in patterns:
+              m=re.search(p,s)
+              if not m: raise SystemExit("Could not parse current VPNBook credentials")
+              vals.append(m.group(1))
+          open('/tmp/vpnbook.auth','w').write(vals[0]+'\n'+vals[1]+'\n')
+          print("Credentials parsed: username present; password length",len(vals[1]))
+          PY
+
+      - name: Connect without creating a tunnel device and inspect server PUSH_REPLY
+        run: |
+          set +e
+          timeout 40s sudo openvpn \
+            --config /tmp/ca.ovpn \
+            --auth-user-pass /tmp/vpnbook.auth \
+            --dev null \
+            --route-noexec \
+            --ifconfig-noexec \
+            --connect-retry-max 1 \
+            --connect-timeout 15 \
+            --verb 4 > /tmp/openvpn-push.log 2>&1
+          rc=$?
+          echo "OpenVPN probe exit=$rc (timeout is expected after capturing server push)"
+          echo "=== Relevant pushed routes and DNS; credentials are not printed ==="
+          grep -Ei 'PUSH_REPLY|OPTIONS IMPORT|dhcp-option DNS|redirect-gateway|route-ipv6|Initialization Sequence Completed|AUTH_FAILED|TLS Error|Connection timed out|ERROR:' /tmp/openvpn-push.log \
+            | sed -E 's/(password|auth-user-pass)[=: ]+[^ ,]+/\1=[REDACTED]/Ig' \
+            | tail -n 100 || true
+          if grep -q "PUSH_REPLY" /tmp/openvpn-push.log; then exit 0; else exit 1; fi

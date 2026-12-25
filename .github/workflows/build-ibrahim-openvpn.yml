@@ -69,9 +69,9 @@ jobs:
                   1
               )
           if "versionCode = 225" in text:
-              text = text.replace("versionCode = 225", "versionCode = 2", 1)
+              text = text.replace("versionCode = 225", "versionCode = 3", 1)
           if 'versionName = "0.7.69"' in text:
-              text = text.replace('versionName = "0.7.69"', 'versionName = "1.0.1"', 1)
+              text = text.replace('versionName = "0.7.69"', 'versionName = "1.0.2"', 1)
           gradle.write_text(text)
 
           strings = Path("main/src/main/res/values/strings.xml")
@@ -87,12 +87,39 @@ jobs:
           grep -m1 'applicationId' main/build.gradle.kts
           grep -m1 'name="app"' main/src/main/res/values/strings.xml
 
+      - name: Add safe IPv4 DNS fallbacks to the tunnel
+        working-directory: openvpn-src
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          service = Path("main/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java")
+          source = service.read_text()
+          marker = "        // IBRAHIM_TUNNEL_DNS_FALLBACKS"
+          needle = "        for (String dns : tc.mDnslist) {"
+          if marker not in source:
+              if source.count(needle) != 1:
+                  raise SystemExit("Could not locate the unique Android VPN DNS installation point")
+              replacement = """        // IBRAHIM_TUNNEL_DNS_FALLBACKS
+          // Keep DNS servers pushed by VPNBook first. Append IPv4 public resolvers
+          // only as fallbacks; the VPN profile installs a full IPv4 route, so these
+          // lookups continue to travel through the tunnel rather than bypassing it.
+          if (!tc.mDnslist.contains("1.1.1.1"))
+              tc.mDnslist.add("1.1.1.1");
+          if (!tc.mDnslist.contains("8.8.8.8"))
+              tc.mDnslist.add("8.8.8.8");
+          for (String dns : tc.mDnslist) {"""
+              source = source.replace(needle, replacement, 1)
+              service.write_text(source)
+          PY
+
       - name: Configure release signing for reproducible test APK
         run: |
           mkdir -p "$HOME/.gradle"
           printf 'icsopenvpnDebugSign=true\norg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8\n' >> "$HOME/.gradle/gradle.properties"
 
-      - name: Build and run OpenVPN unit tests
+      - name: Build OpenVPN release APK
         working-directory: openvpn-src
         run: |
           set -euo pipefail
@@ -111,18 +138,18 @@ jobs:
           test -n "$APK"
           test -s "$APK"
           mkdir -p ../ibrahim-project/dist
-          cp "$APK" ../ibrahim-project/dist/Ibrahim-VPN-1.0.1-Android.apk
-          sha256sum ../ibrahim-project/dist/Ibrahim-VPN-1.0.1-Android.apk | tee ../ibrahim-project/dist/SHA256SUMS.txt
+          cp "$APK" ../ibrahim-project/dist/Ibrahim-VPN-1.0.2-Android.apk
+          sha256sum ../ibrahim-project/dist/Ibrahim-VPN-1.0.2-Android.apk | tee ../ibrahim-project/dist/SHA256SUMS.txt
 
       - name: Publish installable APK release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          APK="ibrahim-project/dist/Ibrahim-VPN-1.0.1-Android.apk"
+          APK="ibrahim-project/dist/Ibrahim-VPN-1.0.2-Android.apk"
           NOTES="Single-APK Android OpenVPN client with Ibrahim Arabic UI and live VPNBook server configuration. Public shared servers may be busy or rejected by individual websites. Credentials are refreshed at connection time. See source and licensing notes in the repository."
-          if gh release view ibrahim-vpn-v1.0.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload ibrahim-vpn-v1.0.1 "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+          if gh release view ibrahim-vpn-v1.0.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ibrahim-vpn-v1.0.2 "$APK" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create ibrahim-vpn-v1.0.1 "$APK" --repo "$GITHUB_REPOSITORY" --title "Ibrahim VPN 1.0.1 — Android" --notes "$NOTES" --latest
+            gh release create ibrahim-vpn-v1.0.2 "$APK" --repo "$GITHUB_REPOSITORY" --title "Ibrahim VPN 1.0.2 — Android" --notes "$NOTES" --latest
           fi

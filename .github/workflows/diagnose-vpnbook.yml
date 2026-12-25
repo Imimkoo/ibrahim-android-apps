@@ -1,0 +1,32 @@
+name: Diagnose VPNBook OpenVPN profiles
+
+on:
+  push:
+    paths:
+      - ".github/workflows/diagnose-vpnbook.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Inspect live profiles and port reachability
+        run: |
+          set -euo pipefail
+          for host in us16.vpnbook.com us178.vpnbook.com ca149.vpnbook.com ca196.vpnbook.com uk205.vpnbook.com uk68.vpnbook.com de20.vpnbook.com de220.vpnbook.com fr200.vpnbook.com fr231.vpnbook.com; do
+            for proto in tcp443 tcp80 udp53 udp25000; do
+              url="https://www.vpnbook.com/api/openvpn?hostname=$host&protocol=$proto"
+              code=$(curl -sSL --connect-timeout 10 --max-time 30 -A "Mozilla/5.0" -o /tmp/profile.ovpn -w "%{http_code}" "$url" || true)
+              if [ "$code" = "200" ] && grep -q "client" /tmp/profile.ovpn; then
+                echo "PROFILE_OK $host $proto bytes=$(stat -c%s /tmp/profile.ovpn)"
+                grep -Ei '^(remote |proto |port |redirect-gateway|route |route-ipv6|dhcp-option DNS|pull|route-nopull|auth-user-pass|cipher |data-ciphers|verb )' /tmp/profile.ovpn | sed -E 's/(auth-user-pass).*/\1 [present]/I' | head -n 40
+                break
+              else
+                echo "PROFILE_FAIL $host $proto HTTP=$code"
+              fi
+            done
+          done

@@ -379,7 +379,10 @@ class MainActivity : BaseActivity() {
         profile.mUsePull = true
         profile.mRoutenopull = false
         profile.mUseDefaultRoute = true
-        profile.mUseDefaultRoutev6 = true
+        // VPNBook's free profiles are IPv4-only; do not install an IPv6 default route
+        // without a negotiated IPv6 tunnel address, because it can black-hole app traffic.
+        profile.mUseDefaultRoutev6 = false
+        profile.mBlockUnusedAddressFamilies = true
         profile.mOverrideDNS = false
 
         val fixedUuid = Preferences.getDefaultSharedPreferences(this)

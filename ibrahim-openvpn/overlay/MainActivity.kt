@@ -5,7 +5,6 @@
  */
 package de.blinkt.openvpn.activities
 
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -26,7 +25,6 @@ import de.blinkt.openvpn.LaunchVPN
 import de.blinkt.openvpn.VpnProfile
 import de.blinkt.openvpn.core.ConfigParser
 import de.blinkt.openvpn.core.ConnectionStatus
-import de.blinkt.openvpn.core.DisconnectVPN
 import de.blinkt.openvpn.core.GlobalPreferences
 import de.blinkt.openvpn.core.OpenVPNService
 import de.blinkt.openvpn.core.Preferences
@@ -35,7 +33,6 @@ import de.blinkt.openvpn.core.VpnStatus
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.StringReader
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -237,6 +234,10 @@ class MainActivity : BaseActivity() {
     }
 
     private fun onConnectPressed() {
+        if (isBusy && shouldRetry) {
+            disconnectVpn()
+            return
+        }
         if (isBusy) return
         if (isConnected || VpnStatus.isVPNActive()) {
             disconnectVpn()
@@ -396,7 +397,7 @@ class MainActivity : BaseActivity() {
         updateButton()
         Preferences.getDefaultSharedPreferences(this).edit()
             .putBoolean("disableconfirmation", true).apply()
-        startActivity(Intent(this, de.blinkt.openvpn.activities.DisconnectVPN::class.java))
+        startActivity(Intent(this, DisconnectVPN::class.java))
         mainHandler.postDelayed({
             isBusy = false
             isConnected = false

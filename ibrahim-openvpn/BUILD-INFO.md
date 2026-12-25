@@ -4,3 +4,5 @@
 - Variant: `UiOvpn23Release`.
 - Application ID: `com.ibrahim.vpn`.
 - Release version: `1.0.0`.
+
+- CI task: `assembleUiOvpn23Release` (the upstream source does not expose the previous release unit-test task name).

@@ -26,3 +26,11 @@ The OpenVPN engine is based on [OpenVPN for Android](https://github.com/schwabe/
 ## Build
 
 GitHub Actions checks out the OpenVPN source and its submodules, applies the Ibrahim overlay and builds the `UiOvpn23` release APK. The APK is published as a GitHub Release asset.
+
+## 1.0.1 connectivity hotfix
+
+- Do not hard-code Cloudflare DNS; preserve DNS pushed by the selected VPNBook server.
+- Explicitly keep full IPv4 routing and server-pushed routes enabled.
+- Include both published server hosts for each supported country.
+- Refresh rotating VPNBook credentials from its current static page, with the main page as fallback.
+- After the OpenVPN handshake, probe both an IP route and DNS resolution. If data or DNS fails, automatically disconnect and try the next server/transport rather than reporting a healthy connection.

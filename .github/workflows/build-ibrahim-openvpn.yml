@@ -56,33 +56,36 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           gradle = Path("main/build.gradle.kts")
           text = gradle.read_text()
-          text, count = re.subn(r'(defaultConfig\\s*\\{)', r'\\1\\n        applicationId = "com.ibrahim.vpn"', text, count=1)
-          if count != 1:
-              raise SystemExit("Could not insert Ibrahim applicationId")
-          text = re.sub(r'versionCode\\s*=\\s*\\d+', 'versionCode = 1', text, count=1)
-          text = re.sub(r'versionName\\s*=\\s*"[^"]+"', 'versionName = "1.0.0"', text, count=1)
+          needle = "    defaultConfig {"
+          if 'applicationId = "com.ibrahim.vpn"' not in text:
+              if needle not in text:
+                  raise SystemExit("Could not locate Android defaultConfig block")
+              text = text.replace(
+                  needle,
+                  needle + '\n        applicationId = "com.ibrahim.vpn"',
+                  1
+              )
+          if "versionCode = 225" in text:
+              text = text.replace("versionCode = 225", "versionCode = 1", 1)
+          if 'versionName = "0.7.69"' in text:
+              text = text.replace('versionName = "0.7.69"', 'versionName = "1.0.0"', 1)
           gradle.write_text(text)
 
           strings = Path("main/src/main/res/values/strings.xml")
           text = strings.read_text()
-          text, count = re.subn(
-              r'<string name="app">.*?</string>',
-              '<string name="app">Ibrahim VPN</string>',
-              text,
-              count=1
-          )
-          if count != 1:
-              raise SystemExit("Could not replace app label")
+          old = '<string name="app">OpenVPN for Android</string>'
+          if old not in text:
+              raise SystemExit("Could not locate upstream app label")
+          text = text.replace(old, '<string name="app">Ibrahim VPN</string>', 1)
           strings.write_text(text)
           PY
 
           echo "OpenVPN commit: $(git rev-parse HEAD)"
-          echo "Ibrahim package: $(grep -m1 'applicationId' main/build.gradle.kts)"
-          echo "App label: $(grep -m1 'name="app"' main/src/main/res/values/strings.xml)"
+          grep -m1 'applicationId' main/build.gradle.kts
+          grep -m1 'name="app"' main/src/main/res/values/strings.xml
 
       - name: Configure release signing for reproducible test APK
         run: |
@@ -97,7 +100,6 @@ jobs:
           ./gradlew --no-daemon clean assembleUiOvpn23Release testUiOvpn23ReleaseUnitTest
 
       - name: Verify APK output and checksum
-        id: apk
         working-directory: openvpn-src
         run: |
           set -euo pipefail
@@ -111,7 +113,6 @@ jobs:
           mkdir -p ../ibrahim-project/dist
           cp "$APK" ../ibrahim-project/dist/Ibrahim-VPN-1.0.0-Android.apk
           sha256sum ../ibrahim-project/dist/Ibrahim-VPN-1.0.0-Android.apk | tee ../ibrahim-project/dist/SHA256SUMS.txt
-          echo "apk_path=ibrahim-project/dist/Ibrahim-VPN-1.0.0-Android.apk" >> "$GITHUB_OUTPUT"
 
       - name: Publish installable APK release
         env:
@@ -119,7 +120,7 @@ jobs:
         run: |
           set -euo pipefail
           APK="ibrahim-project/dist/Ibrahim-VPN-1.0.0-Android.apk"
-          NOTES="Single-APK Android OpenVPN client with Ibrahim Arabic UI and live VPNBook server configuration. The included public VPNBook servers are shared and may be busy or blocked by individual websites. VPNBook credentials are refreshed at connection time. See source and licensing notes in the repository."
+          NOTES="Single-APK Android OpenVPN client with Ibrahim Arabic UI and live VPNBook server configuration. Public shared servers may be busy or rejected by individual websites. Credentials are refreshed at connection time. See source and licensing notes in the repository."
           if gh release view ibrahim-vpn-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload ibrahim-vpn-v1.0.0 "$APK" --repo "$GITHUB_REPOSITORY" --clobber
           else

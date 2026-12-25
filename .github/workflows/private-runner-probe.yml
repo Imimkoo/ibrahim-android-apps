@@ -1,0 +1,17 @@
+name: Temporary private runner probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/private-runner-probe.yml"
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm private hosted runner allocation
+        run: echo private-runner-ok

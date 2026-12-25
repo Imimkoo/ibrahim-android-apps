@@ -25,6 +25,7 @@ import de.blinkt.openvpn.LaunchVPN
 import de.blinkt.openvpn.VpnProfile
 import de.blinkt.openvpn.core.ConfigParser
 import de.blinkt.openvpn.core.ConnectionStatus
+import de.blinkt.openvpn.core.DisconnectVPN
 import de.blinkt.openvpn.core.GlobalPreferences
 import de.blinkt.openvpn.core.OpenVPNService
 import de.blinkt.openvpn.core.Preferences
@@ -57,11 +58,11 @@ class MainActivity : BaseActivity() {
     private var cachedPassword: String? = null
 
     private val countries = listOf(
-        Country("US", "🇺🇸  الولايات المتحدة", listOf("us16.vpnbook.com")),
+        Country("US", "🇺🇸  الولايات المتحدة", listOf("us16.vpnbook.com", "us178.vpnbook.com")),
         Country("CA", "🇨🇦  كندا", listOf("ca149.vpnbook.com", "ca196.vpnbook.com")),
-        Country("GB", "🇬🇧  بريطانيا", listOf("uk205.vpnbook.com")),
-        Country("DE", "🇩🇪  ألمانيا", listOf("de20.vpnbook.com")),
-        Country("FR", "🇫🇷  فرنسا", listOf("fr200.vpnbook.com"))
+        Country("GB", "🇬🇧  بريطانيا", listOf("uk205.vpnbook.com", "uk68.vpnbook.com")),
+        Country("DE", "🇩🇪  ألمانيا", listOf("de20.vpnbook.com", "de220.vpnbook.com")),
+        Country("FR", "🇫🇷  فرنسا", listOf("fr200.vpnbook.com", "fr231.vpnbook.com"))
     )
 
     private val statusListener = object : VpnStatus.StateListener {
@@ -78,11 +79,12 @@ class MainActivity : BaseActivity() {
                     ConnectionStatus.LEVEL_CONNECTED -> {
                         isConnected = true
                         isBusy = false
-                        shouldRetry = false
+                        shouldRetry = attemptIndex < candidates.size
                         retryScheduled = false
-                        statusLabel.text = "متصل"
-                        detailLabel.text = "اتصال OpenVPN نشط عبر الخادم المختار"
+                        statusLabel.text = "تم إنشاء النفق"
+                        detailLabel.text = "جارٍ اختبار مرور الإنترنت وDNS عبر النفق…"
                         updateButton()
+                        verifyTunnelInternet()
                     }
                     ConnectionStatus.LEVEL_AUTH_FAILED -> {
                         isConnected = false
@@ -310,13 +312,26 @@ class MainActivity : BaseActivity() {
     }
 
     private fun fetchCurrentPassword(): String {
-        val html = readHttps("https://www.vpnbook.com/freevpn/openvpn")
-        val pattern = Pattern.compile(
-            "(?is)<label[^>]*>\\s*Password\\s*</label>\\s*<div[^>]*>.*?<code[^>]*>\\s*([A-Za-z0-9]{6,32})\\s*</code>"
+        val pages = listOf(
+            "https://static.vpnbook.com/freevpn/openvpn",
+            "https://www.vpnbook.com/freevpn/openvpn"
         )
-        val match = pattern.matcher(html)
-        if (!match.find()) throw IllegalStateException("تعذر قراءة بيانات الدخول الحالية من مزود الخدمة")
-        return match.group(1)
+        val patterns = listOf(
+            Pattern.compile("(?is)<label[^>]*>\\s*Password\\s*</label>\\s*<div[^>]*>.*?<code[^>]*>\\s*([A-Za-z0-9]{6,32})\\s*</code>"),
+            Pattern.compile("(?is)Password.{0,220}?<code[^>]*>\\s*([A-Za-z0-9]{6,32})\\s*</code>")
+        )
+        for (page in pages) {
+            try {
+                val html = readHttps(page)
+                for (pattern in patterns) {
+                    val match = pattern.matcher(html)
+                    if (match.find()) return match.group(1)
+                }
+            } catch (_: Exception) {
+                // Try the alternate official VPNBook page.
+            }
+        }
+        throw IllegalStateException("تعذر قراءة بيانات الدخول الحالية من مزود الخدمة")
     }
 
     private fun fetchProfile(attempt: ServerAttempt): String {
@@ -337,6 +352,7 @@ class MainActivity : BaseActivity() {
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "text/html,application/x-openvpn-profile,*/*")
             instanceFollowRedirects = true
+            useCaches = false
         }
         try {
             val code = connection.responseCode
@@ -359,10 +375,13 @@ class MainActivity : BaseActivity() {
         profile.mConnectRetry = "2"
         profile.mConnectRetryMax = "1"
         profile.mConnectRetryMaxTime = "15"
+        // VPNBook pushes its own network settings. Do not replace its DNS with
+        // a forced public resolver: that can create a connected tunnel with no DNS.
+        profile.mUsePull = true
+        profile.mRoutenopull = false
+        profile.mUseDefaultRoute = true
         profile.mUseDefaultRoutev6 = true
-        profile.mOverrideDNS = true
-        profile.mDNS1 = "1.1.1.1"
-        profile.mDNS2 = "1.0.0.1"
+        profile.mOverrideDNS = false
 
         val fixedUuid = Preferences.getDefaultSharedPreferences(this)
             .getString("ibrahim_vpn_profile_uuid", null) ?: UUID.randomUUID().toString().also {
@@ -386,6 +405,79 @@ class MainActivity : BaseActivity() {
             putExtra(OpenVPNService.EXTRA_START_REASON, "Ibrahim VPN")
         }
         startActivity(launch)
+    }
+
+    /**
+     * A successful TLS handshake with the VPN server is not enough: verify that
+     * packets and DNS actually pass through the tunnel before showing "Internet OK".
+     */
+    private fun verifyTunnelInternet() {
+        worker.execute {
+            var ipRouteOk = false
+            for (address in listOf("1.1.1.1", "8.8.8.8")) {
+                try {
+                    java.net.Socket().use { socket ->
+                        socket.connect(java.net.InetSocketAddress(address, 443), 4500)
+                    }
+                    ipRouteOk = true
+                    break
+                } catch (_: Exception) {
+                    // Test the next independent endpoint.
+                }
+            }
+
+            val dnsOk = try {
+                java.net.InetAddress.getAllByName("example.com").isNotEmpty()
+            } catch (_: Exception) {
+                false
+            }
+
+            mainHandler.post {
+                if (isFinishing || isDestroyed || !isConnected) return@post
+                if (ipRouteOk && dnsOk) {
+                    shouldRetry = false
+                    isBusy = false
+                    statusLabel.text = "متصل والإنترنت يعمل"
+                    detailLabel.text = "تم التحقق من مسار البيانات وDNS عبر النفق."
+                    updateButton()
+                } else if (attemptIndex < candidates.size) {
+                    retryConnectedServer(
+                        if (!ipRouteOk) "الخادم لم يمرر حركة الإنترنت" else "DNS لا يعمل عبر الخادم"
+                    )
+                } else {
+                    shouldRetry = false
+                    isBusy = false
+                    statusLabel.text = "النفق متصل لكن الإنترنت متوقف"
+                    detailLabel.text = if (!ipRouteOk) {
+                        "كل الخوادم التي جُرّبت لم تمرر البيانات. افصل الاتصال أو جرّب شبكة مختلفة."
+                    } else {
+                        "مسار البيانات موجود لكن DNS لا يستجيب. جرّب خادمًا آخر لاحقًا."
+                    }
+                    updateButton()
+                }
+            }
+        }
+    }
+
+    private fun retryConnectedServer(reason: String) {
+        if (retryScheduled || isFinishing || isDestroyed) return
+        retryScheduled = true
+        shouldRetry = true
+        isBusy = true
+        statusLabel.text = "تبديل الخادم تلقائيًا"
+        detailLabel.text = "$reason؛ يجري الانتقال إلى خادم أو بروتوكول آخر."
+        updateButton()
+
+        Preferences.getDefaultSharedPreferences(this).edit()
+            .putBoolean("disableconfirmation", true).apply()
+        startActivity(Intent(this, DisconnectVPN::class.java))
+        mainHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            isConnected = false
+            isBusy = false
+            retryScheduled = false
+            startNextAttempt()
+        }, 2200L)
     }
 
     private fun disconnectVpn() {

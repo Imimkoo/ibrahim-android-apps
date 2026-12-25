@@ -5,6 +5,7 @@
  */
 package de.blinkt.openvpn.activities
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -47,6 +48,7 @@ class MainActivity : BaseActivity() {
     private lateinit var detailLabel: TextView
     private lateinit var connectButton: Button
     private lateinit var countryHint: TextView
+    private lateinit var diagnosticsButton: Button
 
     private var isBusy = false
     private var isConnected = false
@@ -218,6 +220,18 @@ class MainActivity : BaseActivity() {
         countryHint = label("خوادم OpenVPN تُحمّل تلقائيًا عند الاتصال.", 12f, Color.rgb(130, 154, 156), false)
         countryHint.setPadding(dp(3), dp(8), 0, dp(8))
         root.addView(countryHint)
+
+        diagnosticsButton = Button(this).apply {
+            text = "عرض سجل تشخيص الاتصال"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(42, 65, 73), 14, Color.rgb(75, 105, 112))
+            setOnClickListener { showConnectionDiagnostics() }
+        }
+        root.addView(diagnosticsButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(50)
+        ))
 
         val footer = label(
             "لا توجد إعلانات أو أدوات تحليل داخل التطبيق. ملفات الخوادم وبيانات الدخول تُجلب من مزود الخدمة عند الطلب.",
@@ -499,6 +513,35 @@ class MainActivity : BaseActivity() {
             detailLabel.text = "تم طلب فصل الاتصال."
             updateButton()
         }, 1200L)
+    }
+
+    private fun showConnectionDiagnostics() {
+        val entries = VpnStatus.getlogbuffer()
+        val report = entries.takeLast(180).joinToString("\\n") { item ->
+            try { item.getString(this) } catch (_: Exception) { item.toString() }
+        }.ifBlank { "لا توجد سجلات اتصال حتى الآن." }
+
+        val content = TextView(this).apply {
+            text = report
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setTextIsSelectable(true)
+            setBackgroundColor(Color.rgb(8, 16, 20))
+        }
+        val scroll = ScrollView(this).apply {
+            addView(content)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("سجل تشخيص اتصال VPN")
+            .setView(scroll)
+            .setPositiveButton("إغلاق", null)
+            .setNeutralButton("نسخ السجل") { _, _ ->
+                val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Ibrahim VPN diagnostics", report))
+            }
+            .show()
     }
 
     private fun updateButton() {

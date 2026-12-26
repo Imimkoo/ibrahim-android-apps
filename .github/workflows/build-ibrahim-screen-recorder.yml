@@ -61,7 +61,10 @@ jobs:
       - name: Verify and fingerprint APK
         id: apk
         run: |
-          APK=/tmp/Captord/app/build/outputs/apk/debug/app-debug.apk
+          echo "Generated APK candidates:"
+          find /tmp/Captord/app/build/outputs -type f -name "*.apk" -print
+          APK="$(find /tmp/Captord/app/build/outputs -type f -name "*.apk" -print -quit)"
+          test -n "$APK"
           test -s "$APK"
           mkdir -p dist
           cp "$APK" dist/Ibrahim-Recorder-debug.apk

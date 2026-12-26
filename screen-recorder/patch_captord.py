@@ -226,6 +226,18 @@ def main() -> None:
     replace_once(root, "app/build.gradle.kts",
         'version = release(37)', 'version = release(36)')
 
+
+    # Keep AndroidX dependencies compatible with compileSdk 36; upstream's latest
+    # Core/Lifecycle artifacts require API 37 and are not needed by this recorder.
+    replace_once(root, "gradle/libs.versions.toml",
+        'coreKtx = "1.19.0"', 'coreKtx = "1.18.0"')
+    replace_once(root, "gradle/libs.versions.toml",
+        'lifecycleRuntimeKtx = "2.11.0"', 'lifecycleRuntimeKtx = "2.9.4"')
+    replace_once(root, "gradle/libs.versions.toml",
+        'composeBom = "2026.02.01"', 'composeBom = "2026.06.01"')
+    replace_once(root, "gradle/libs.versions.toml",
+        'navigationCompose = "2.9.6"', 'navigationCompose = "2.9.5"')
+
     print("Ibrahim Recorder profile applied successfully.")
     print("Advanced MediaCodec, hardware AVC preferred, VBR, 30 FPS, 650 kbps target, AAC 64 kbps mono.")
     print("Actual VBR size and visual quality still require real-device testing.")

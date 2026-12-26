@@ -19,7 +19,7 @@ replace_once("app/src/main/java/com/openrecorder/app/RecordingOptions.java",
     static final int VIDEO_BITRATE_8_MBPS = 8_000_000;
     static final int VIDEO_BITRATE_16_MBPS = 16_000_000;
     static final int VIDEO_BITRATE_24_MBPS = 24_000_000;
-    static final int DEFAULT_VIDEO_BITRATE = VIDEO_BITRATE_500_KBPS;""",
+    static final int DEFAULT_VIDEO_BITRATE = VIDEO_BITRATE_AUTO;""",
 """    static final int VIDEO_BITRATE_AUTO = 0;
     static final int VIDEO_BITRATE_500_KBPS = 500_000;
     static final int VIDEO_BITRATE_750_KBPS = 750_000;
@@ -30,7 +30,7 @@ replace_once("app/src/main/java/com/openrecorder/app/RecordingOptions.java",
     static final int VIDEO_BITRATE_8_MBPS = 8_000_000;
     static final int VIDEO_BITRATE_16_MBPS = 16_000_000;
     static final int VIDEO_BITRATE_24_MBPS = 24_000_000;
-    static final int DEFAULT_VIDEO_BITRATE = VIDEO_BITRATE_AUTO;""")
+    static final int DEFAULT_VIDEO_BITRATE = VIDEO_BITRATE_500_KBPS;""")
 replace_once("app/src/main/java/com/openrecorder/app/RecordingOptions.java",
 """        if (value == VIDEO_BITRATE_4_MBPS
                 || value == VIDEO_BITRATE_8_MBPS
@@ -158,7 +158,7 @@ replace_english_once(
     <string name="audio_source_help">Choose what to record. Some apps block internal audio capture, even when this option is selected.</string>''')
 replace_english_once(
     '    <string name="video_bitrate_auto">Auto (resolution-based)</string>',
-    '    <string name="video_bitrate_auto">Auto (resolution-based)</string>\\n    <string name="video_bitrate_help">Lower bitrates save storage but can make small text and fast movement less clear.</string>')
+    '    <string name="video_bitrate_auto">Auto (resolution-based)</string>\n    <string name="video_bitrate_help">Lower bitrates save storage but can make small text and fast movement less clear.</string>')
 replace_english_once(
     '<string name="github_url" translatable="false">https://github.com/NoneBaiano/OpenRecorder</string>',
     '<string name="github_url" translatable="false">https://github.com/Imimkoo/ibrahim-android-apps/tree/ibrahim-screen-recorder/screen-recorder</string>')
@@ -175,11 +175,11 @@ if not arabic_strings_source.is_file():
 locale_config = ROOT / "app/src/main/res/xml/locales_config.xml"
 locale_config.parent.mkdir(parents=True, exist_ok=True)
 locale_config.write_text(
-    '<?xml version="1.0" encoding="utf-8"?>\\n'
-    '<locale-config xmlns:android="http://schemas.android.com/apk/res/android">\\n'
-    '    <locale android:name="ar" />\\n'
-    '    <locale android:name="en" />\\n'
-    '</locale-config>\\n',
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<locale-config xmlns:android="http://schemas.android.com/apk/res/android">\n'
+    '    <locale android:name="ar" />\n'
+    '    <locale android:name="en" />\n'
+    '</locale-config>\n',
     encoding="utf-8",
 )
 
@@ -213,7 +213,7 @@ replace_once("app/src/test/java/com/openrecorder/app/VideoEncodingProfileTest.ja
              "assertEquals(2_000_000, layout.videoBitrate);")
 replace_once("app/src/test/java/com/openrecorder/app/RecordingOptionsTest.java",
              "RecordingOptions.VIDEO_RESOLUTION_NATIVE,\n                RecordingOptions.DEFAULT_VIDEO_RESOLUTION",
-             "RecordingOptions.VIDEO_RESOLUTION_1080P,\n                RecordingOptions.DEFAULT_VIDEO_RESOLUTION")
+             "RecordingOptions.VIDEO_RESOLUTION_720P,\n                RecordingOptions.DEFAULT_VIDEO_RESOLUTION")
 replace_once("app/src/test/java/com/openrecorder/app/RecordingOptionsTest.java",
              "RecordingOptions.VIDEO_FRAME_RATE_AUTO,\n                RecordingOptions.DEFAULT_VIDEO_FRAME_RATE",
              "RecordingOptions.VIDEO_FRAME_RATE_30_FPS,\n                RecordingOptions.DEFAULT_VIDEO_FRAME_RATE")
@@ -221,16 +221,16 @@ replace_once("app/src/test/java/com/openrecorder/app/RecordingOptionsTest.java",
              "RecordingOptions.VIDEO_CODEC_H264,\n                RecordingOptions.DEFAULT_VIDEO_CODEC",
              "RecordingOptions.VIDEO_CODEC_H265,\n                RecordingOptions.DEFAULT_VIDEO_CODEC")
 replace_once("app/src/test/java/com/openrecorder/app/RecordingOptionsTest.java",
-             "RecordingOptions.VIDEO_BITRATE_AUTO,\\n                RecordingOptions.DEFAULT_VIDEO_BITRATE",
-             "RecordingOptions.VIDEO_BITRATE_500_KBPS,\\n                RecordingOptions.DEFAULT_VIDEO_BITRATE")
+             "RecordingOptions.VIDEO_BITRATE_AUTO,\n                RecordingOptions.DEFAULT_VIDEO_BITRATE",
+             "RecordingOptions.VIDEO_BITRATE_500_KBPS,\n                RecordingOptions.DEFAULT_VIDEO_BITRATE")
 print("Ibrahim Arabic-first low-space profile applied successfully.")
 
 replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
              "import android.content.ActivityNotFoundException",
-             "import android.content.ActivityNotFoundException\\nimport android.content.Context\\nimport android.content.res.Configuration")
+             "import android.content.ActivityNotFoundException\nimport android.content.Context\nimport android.content.res.Configuration")
 replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
              "import java.util.concurrent.ExecutorService",
-             "import java.util.Locale\\nimport java.util.concurrent.ExecutorService")
+             "import java.util.Locale\nimport java.util.concurrent.ExecutorService")
 replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
              "class MainActivity : ComponentActivity() {",
              """class MainActivity : ComponentActivity() {
@@ -248,7 +248,7 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
 """)
 replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
              "selectedThemeIndex = appState.selectedThemeMode,",
-             "selectedThemeIndex = appState.selectedThemeMode,\\n                            selectedLanguageIndex = if (recorderPreferences.loadAppLanguage() == \\"en\\") 1 else 0,")
+             "selectedThemeIndex = appState.selectedThemeMode,\n                            selectedLanguageIndex = if (recorderPreferences.loadAppLanguage() == \"en\") 1 else 0,")
 replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
              "onThemeSelected = { index ->",
              """onLanguageSelected = { index ->
@@ -262,10 +262,10 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
 
 replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
              "    selectedThemeIndex: Int,",
-             "    selectedThemeIndex: Int,\\n    selectedLanguageIndex: Int,")
+             "    selectedThemeIndex: Int,\n    selectedLanguageIndex: Int,")
 replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
              "    onThemeSelected: (Int) -> Unit,",
-             "    onThemeSelected: (Int) -> Unit,\\n    onLanguageSelected: (Int) -> Unit,")
+             "    onThemeSelected: (Int) -> Unit,\n    onLanguageSelected: (Int) -> Unit,")
 replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
              "    val themeOptions = remember(context) {",
              """    val languageOptions = remember(context) {
@@ -276,7 +276,7 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
     }
     val themeOptions = remember(context) {""")
 replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
-             "                            onSelected = onThemeSelected,\\n                        )\\n                        SliderPreference(",
+             "                            onSelected = onThemeSelected,\n                        )\n                        SliderPreference(",
              """                            onSelected = onThemeSelected,
                         )
                         SelectablePreference(
@@ -291,7 +291,7 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
                         )
                         SliderPreference(""")
 replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
-             "                            onSelected = onAudioSelected,\\n                        )",
+             "                            onSelected = onAudioSelected,\n                        )",
              """                            onSelected = onAudioSelected,
                         )
                         Text(
@@ -301,7 +301,7 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )""")
 replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
-             "                            onSelected = onVideoBitrateSelected,\\n                        )",
+             "                            onSelected = onVideoBitrateSelected,\n                        )",
              """                            onSelected = onVideoBitrateSelected,
                         )
                         Text(
@@ -354,8 +354,8 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/RecorderPreferences.kt",
     }""")
 replace_once("app/src/main/kotlin/com/openrecorder/app/RecorderPreferences.kt",
              '        const val KEY_AUDIO_SOURCE = "audio_source"',
-             '        const val KEY_AUDIO_SOURCE = "audio_source"\\n        const val KEY_AUDIO_SOURCE_MIGRATED = "audio_source_migrated"\\n        const val KEY_APP_LANGUAGE = "app_language"')
+             '        const val KEY_AUDIO_SOURCE = "audio_source"\n        const val KEY_AUDIO_SOURCE_MIGRATED = "audio_source_migrated"\n        const val KEY_APP_LANGUAGE = "app_language"')
 
 replace_once("app/src/main/AndroidManifest.xml",
-             "<application\\n",
-             '<application\\n        android:localeConfig="@xml/locales_config"\\n')
+             "<application\n",
+             '<application\n        android:localeConfig="@xml/locales_config"\n')

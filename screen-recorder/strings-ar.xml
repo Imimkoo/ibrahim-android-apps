@@ -126,6 +126,7 @@
     <string name="video_bitrate_label">معدل بيانات الفيديو</string>
     <string name="video_bitrate_auto">تلقائي حسب الدقة</string>
     <string name="video_bitrate_help">المعدل الأقل يوفر مساحة أكبر، لكنه قد يقلل وضوح النصوص الصغيرة والحركة السريعة.</string>
+    <string name="video_bitrate_350">أقصى توفير للمساحة — 350 كيلوبت/ث</string>
     <string name="video_bitrate_500">توفير مساحة كبير — 500 كيلوبت/ث</string>
     <string name="video_bitrate_750">توفير مساحة — 750 كيلوبت/ث</string>
     <string name="video_bitrate_1000">متوازن — 1 ميجابت/ث</string>

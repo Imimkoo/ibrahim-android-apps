@@ -196,6 +196,30 @@ def main() -> None:
     replace_once(root, "app/src/main/java/com/captord/screenrecorder/core/engine/AdvancedRecorderEngine.kt",
         '    override fun stop() {\n', helper + '    override fun stop() {\n')
 
+
+    # Fit very tall phone panels within the reported 1920x1920 AVC encoder bounds.
+    replace_once(root, "app/src/main/java/com/captord/screenrecorder/core/engine/AdvancedRecorderEngine.kt",
+        '        val alignedWidth = targetSize.width\\n        val alignedHeight = targetSize.height',
+        '        val fittedSize = fitWithinEncoderBounds(targetSize.width, targetSize.height)\\n'
+        '        val alignedWidth = fittedSize.width\\n        val alignedHeight = fittedSize.height')
+    size_helper = '''    private fun fitWithinEncoderBounds(width: Int, height: Int): TargetSize {
+        val maxDimension = 1920
+        val longestSide = maxOf(width, height)
+        if (longestSide <= maxDimension) return TargetSize(width, height)
+        val scale = maxDimension.toFloat() / longestSide.toFloat()
+        return TargetSize(
+            width = alignDown((width * scale).toInt(), 16),
+            height = alignDown((height * scale).toInt(), 16),
+        )
+    }
+
+'''
+    replace_once(root, "app/src/main/java/com/captord/screenrecorder/core/engine/AdvancedRecorderEngine.kt",
+        '    private fun resolveTargetSize(\\n', size_helper + '    private fun resolveTargetSize(\\n')
+    replace_once(root, "app/src/main/java/com/captord/screenrecorder/core/capability/CapabilityChecker.kt",
+        'val ranges = videoCaps.supportedFrameRates',
+        'val ranges = runCatching { videoCaps.getSupportedFrameRatesFor(864, 1920) }.getOrNull()\\n                ?: videoCaps.supportedFrameRates')
+
     print("Ibrahim Recorder profile applied successfully.")
     print("Advanced MediaCodec, hardware AVC preferred, VBR, 30 FPS, 650 kbps target, AAC 64 kbps mono.")
     print("Actual VBR size and visual quality still require real-device testing.")

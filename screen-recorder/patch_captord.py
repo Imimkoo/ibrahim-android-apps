@@ -105,11 +105,11 @@ def main() -> None:
         'valueRange = RecordingConfig.MIN_VIDEO_BITRATE.toFloat()..RecordingConfig.MAX_VIDEO_BITRATE.toFloat(),\n'
         '                steps = 94,')
     replace_once(root, "app/src/main/java/com/captord/screenrecorder/ui/settings/SettingsScreen.kt",
-        '"\${settings.videoBitrate / 1_000_000} Mbps",',
+        '"${settings.videoBitrate / 1_000_000} Mbps",',
         '''if (settings.videoBitrate < 1_000_000) {
-                            "\${settings.videoBitrate / 1_000} Kbps"
+                            "${settings.videoBitrate / 1_000} Kbps"
                         } else {
-                            "\${settings.videoBitrate / 1_000_000} Mbps"
+                            "${settings.videoBitrate / 1_000_000} Mbps"
                         },''')
     estimate_anchor = '''            Spacer(modifier = Modifier.height(8.dp))
             ModernClickRow(
@@ -176,14 +176,14 @@ def main() -> None:
             val hardwareCodec = MediaCodec.createByCodecName(hardwareInfo.name)
             try {
                 hardwareCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                Log.i(TAG, "Selected hardware screen encoder: \${hardwareInfo.name}")
+                Log.i(TAG, "Selected hardware screen encoder: ${hardwareInfo.name}")
                 return hardwareCodec
             } catch (error: Exception) {
                 runCatching { hardwareCodec.release() }
-                Log.w(TAG, "Hardware encoder \${hardwareInfo.name} rejected the format; using platform fallback", error)
+                Log.w(TAG, "Hardware encoder ${hardwareInfo.name} rejected the format; using platform fallback", error)
             }
         } else {
-            Log.w(TAG, "No compatible hardware encoder found for $mime at \${width}x\${height}@\${frameRate}; using platform fallback")
+            Log.w(TAG, "No compatible hardware encoder found for $mime at ${width}x${height}@${frameRate}; using platform fallback")
         }
 
         return MediaCodec.createEncoderByType(mime).apply {
@@ -199,9 +199,9 @@ def main() -> None:
 
     # Fit very tall phone panels within the reported 1920x1920 AVC encoder bounds.
     replace_once(root, "app/src/main/java/com/captord/screenrecorder/core/engine/AdvancedRecorderEngine.kt",
-        '        val alignedWidth = targetSize.width\\n        val alignedHeight = targetSize.height',
-        '        val fittedSize = fitWithinEncoderBounds(targetSize.width, targetSize.height)\\n'
-        '        val alignedWidth = fittedSize.width\\n        val alignedHeight = fittedSize.height')
+        '        val alignedWidth = targetSize.width\n        val alignedHeight = targetSize.height',
+        '        val fittedSize = fitWithinEncoderBounds(targetSize.width, targetSize.height)\n'
+        '        val alignedWidth = fittedSize.width\n        val alignedHeight = fittedSize.height')
     size_helper = '''    private fun fitWithinEncoderBounds(width: Int, height: Int): TargetSize {
         val maxDimension = 1920
         val longestSide = maxOf(width, height)
@@ -215,10 +215,10 @@ def main() -> None:
 
 '''
     replace_once(root, "app/src/main/java/com/captord/screenrecorder/core/engine/AdvancedRecorderEngine.kt",
-        '    private fun resolveTargetSize(\\n', size_helper + '    private fun resolveTargetSize(\\n')
+        '    private fun resolveTargetSize(\n', size_helper + '    private fun resolveTargetSize(\n')
     replace_once(root, "app/src/main/java/com/captord/screenrecorder/core/capability/CapabilityChecker.kt",
         'val ranges = videoCaps.supportedFrameRates',
-        'val ranges = runCatching { videoCaps.getSupportedFrameRatesFor(864, 1920) }.getOrNull()\\n                ?: videoCaps.supportedFrameRates')
+        'val ranges = runCatching { videoCaps.getSupportedFrameRatesFor(864, 1920) }.getOrNull()\n                ?: videoCaps.supportedFrameRates')
 
     print("Ibrahim Recorder profile applied successfully.")
     print("Advanced MediaCodec, hardware AVC preferred, VBR, 30 FPS, 650 kbps target, AAC 64 kbps mono.")

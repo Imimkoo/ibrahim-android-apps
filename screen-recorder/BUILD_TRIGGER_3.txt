@@ -1,0 +1,1 @@
+Rebuild with AndroidX/Compose versions compatible with compileSdk 36.

@@ -225,7 +225,8 @@ def main() -> None:
     # the app still targets API 36 and does not require API 37 compile-time symbols.
     replace_once(root, "app/build.gradle.kts",
         'version = release(37)', 'version = release(36)')
-\n    print("Ibrahim Recorder profile applied successfully.")
+
+    print("Ibrahim Recorder profile applied successfully.")
     print("Advanced MediaCodec, hardware AVC preferred, VBR, 30 FPS, 650 kbps target, AAC 64 kbps mono.")
     print("Actual VBR size and visual quality still require real-device testing.")
 

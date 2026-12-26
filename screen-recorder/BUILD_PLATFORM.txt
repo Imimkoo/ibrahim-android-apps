@@ -1,0 +1,1 @@
+Build target: Android SDK 36 / targetSdk 36. This is sufficient for the Android 14 target device; upstream compileSdk 37 is lowered by the pinned patch script for compatibility with the hosted runner image.

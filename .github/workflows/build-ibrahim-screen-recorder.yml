@@ -98,5 +98,5 @@ jobs:
             "$GITHUB_WORKSPACE/Ibrahim-Screen-Recorder-debug.apk.sha256" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ibrahim Screen Recorder build ${GITHUB_RUN_NUMBER}" \
-            --notes "Built from pinned OpenRecorder source with Ibrahim's OPPO Reno 8 Z HEVC/VBR profile. Validate screen quality and file size on-device; this build does not claim a guaranteed MB/hour result."
+            --notes "Arabic-first build with English as an option. Default is microphone audio, HEVC 720p/30 fps, and a 500 kbps video target with 64 kbps AAC. Actual size and clarity still require on-device testing."
           echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

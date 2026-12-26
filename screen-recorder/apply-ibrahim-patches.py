@@ -359,3 +359,360 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/RecorderPreferences.kt",
 replace_once("app/src/main/AndroidManifest.xml",
              "<application\n",
              '<application\n        android:localeConfig="@xml/locales_config"\n')
+
+
+# Update the upstream test to reflect the selected 720p default fallback.
+replace_once("app/src/test/java/com/openrecorder/app/VideoEncodingProfileTest.java",
+             "assertLayout(layout, 886, 1920, 886, 1920);",
+             "assertLayout(layout, 590, 1280, 590, 1280);")
+
+# Add a native floating control bar and a full-screen annotation layer.
+overlay_source = r'''package com.openrecorder.app
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.os.Build
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+
+internal class RecorderOverlayController(
+    private val context: Context,
+    private val onPauseToggle: () -> Unit,
+    private val onStop: () -> Unit,
+) {
+    private val windowManager = context.getSystemService(WindowManager::class.java)
+    private var controls: LinearLayout? = null
+    private var controlsParams: WindowManager.LayoutParams? = null
+    private var drawingRoot: FrameLayout? = null
+    private var drawingView: AnnotationView? = null
+    private var pauseButton: Button? = null
+    private var paused = false
+
+    fun show() {
+        if (controls != null || !Settings.canDrawOverlays(context)) return
+        val density = context.resources.displayMetrics.density
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
+            setBackgroundColor(Color.argb(230, 20, 24, 32))
+        }
+        val handle = TextView(context).apply {
+            text = "⠿"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            setPadding((6 * density).toInt(), 0, (8 * density).toInt(), 0)
+        }
+        val status = TextView(context).apply {
+            text = "● REC"
+            textSize = 12f
+            setTextColor(Color.rgb(255, 90, 90))
+            setPadding(0, 0, (8 * density).toInt(), 0)
+        }
+        pauseButton = makeButton(if (paused) "استئناف" else "إيقاف مؤقت") {
+            onPauseToggle()
+        }
+        val penButton = makeButton("قلم") { toggleDrawing() }
+        val stopButton = makeButton("إنهاء") { onStop() }
+        bar.addView(handle)
+        bar.addView(status)
+        bar.addView(pauseButton)
+        bar.addView(penButton)
+        bar.addView(stopButton)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (72 * density).toInt()
+        }
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        handle.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = startX + (event.rawX - downX).toInt()
+                    params.y = startY + (event.rawY - downY).toInt()
+                    try { windowManager.updateViewLayout(bar, params) } catch (_: Exception) {}
+                    true
+                }
+                else -> true
+            }
+        }
+        try {
+            windowManager.addView(bar, params)
+            controls = bar
+            controlsParams = params
+        } catch (_: Exception) {
+            controls = null
+            controlsParams = null
+        }
+    }
+
+    fun setPaused(value: Boolean) {
+        paused = value
+        pauseButton?.text = if (value) "استئناف" else "إيقاف مؤقت"
+    }
+
+    fun dismiss() {
+        removeDrawing()
+        controls?.let { view ->
+            try { windowManager.removeView(view) } catch (_: Exception) {}
+        }
+        controls = null
+        controlsParams = null
+    }
+
+    private fun makeButton(label: String, action: () -> Unit): Button =
+        Button(context).apply {
+            text = label
+            isAllCaps = false
+            textSize = 11f
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(8, 0, 8, 0)
+            setOnClickListener { action() }
+        }
+
+    private fun toggleDrawing() {
+        if (drawingRoot != null) {
+            removeDrawing()
+            return
+        }
+        val density = context.resources.displayMetrics.density
+        val root = FrameLayout(context)
+        val canvas = AnnotationView(context)
+        drawingView = canvas
+        root.addView(canvas, FrameLayout.LayoutParams(-1, -1))
+        val tools = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(6, 4, 6, 4)
+            setBackgroundColor(Color.argb(225, 25, 28, 36))
+        }
+        tools.addView(makeButton("أحمر") { canvas.setColor(Color.RED) })
+        tools.addView(makeButton("أصفر") { canvas.setColor(Color.YELLOW) })
+        tools.addView(makeButton("أخضر") { canvas.setColor(Color.GREEN) })
+        tools.addView(makeButton("تراجع") { canvas.undo() })
+        tools.addView(makeButton("مسح") { canvas.clear() })
+        tools.addView(makeButton("إغلاق القلم") { removeDrawing() })
+        val toolParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        toolParams.topMargin = (42 * density).toInt()
+        root.addView(tools, toolParams)
+        val params = WindowManager.LayoutParams(
+            -1,
+            -1,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        try {
+            windowManager.addView(root, params)
+            drawingRoot = root
+        } catch (_: Exception) {
+            drawingRoot = null
+            drawingView = null
+        }
+    }
+
+    private fun removeDrawing() {
+        drawingRoot?.let { view ->
+            try { windowManager.removeView(view) } catch (_: Exception) {}
+        }
+        drawingRoot = null
+        drawingView = null
+    }
+
+    private class AnnotationView(context: Context) : View(context) {
+        private data class Stroke(val path: Path, val paint: Paint)
+        private val strokes = mutableListOf<Stroke>()
+        private var currentPath: Path? = null
+        private var currentColor = Color.RED
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = currentColor
+            style = Paint.Style.STROKE
+            strokeWidth = 7f * resources.displayMetrics.density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        fun setColor(color: Int) {
+            currentColor = color
+            paint.color = color
+        }
+
+        fun undo() {
+            if (strokes.isNotEmpty()) {
+                strokes.removeAt(strokes.lastIndex)
+                invalidate()
+            }
+        }
+
+        fun clear() {
+            strokes.clear()
+            currentPath = null
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            strokes.forEach { canvas.drawPath(it.path, it.paint) }
+            currentPath?.let { canvas.drawPath(it, paint) }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    currentPath = Path().apply { moveTo(event.x, event.y) }
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    currentPath?.lineTo(event.x, event.y)
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    currentPath?.let { path ->
+                        val savedPaint = Paint(paint)
+                        strokes.add(Stroke(path, savedPaint))
+                    }
+                    currentPath = null
+                    invalidate()
+                    return true
+                }
+            }
+            return true
+        }
+    }
+}
+'''
+(ROOT / "app/src/main/kotlin/com/openrecorder/app/RecorderOverlayController.kt").write_text(
+    overlay_source, encoding="utf-8")
+
+replace_once("app/src/main/AndroidManifest.xml",
+             '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
+             '<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />')
+
+replace_once("app/src/main/java/com/openrecorder/app/RecordingService.java",
+             "    private AudioSource audioSource = AudioSource.NONE;",
+             "    private AudioSource audioSource = AudioSource.NONE;\n    private RecorderOverlayController overlayController;")
+
+replace_once("app/src/main/java/com/openrecorder/app/RecordingService.java",
+             """                setRecordingState(RecordingState.RECORDING);
+                notificationManager.notify(
+                        NOTIFICATION_ID,
+                        createRecordingNotification(false));""",
+             """                setRecordingState(RecordingState.RECORDING);
+                mainHandler.post(() -> {
+                    if (recorder == pendingRecorder && !stopping.get() && !finished.get()) {
+                        overlayController = new RecorderOverlayController(
+                                this,
+                                () -> {
+                                    if (paused) executor.execute(this::resumeRecording);
+                                    else executor.execute(this::pauseRecording);
+                                },
+                                this::stopAndSave);
+                        overlayController.show();
+                    }
+                });
+                notificationManager.notify(
+                        NOTIFICATION_ID,
+                        createRecordingNotification(false));""")
+
+replace_once("app/src/main/java/com/openrecorder/app/RecordingService.java",
+             "            paused = true;\n            setRecordingState(RecordingState.PAUSED);",
+             "            paused = true;\n            if (overlayController != null) overlayController.setPaused(true);\n            setRecordingState(RecordingState.PAUSED);")
+replace_once("app/src/main/java/com/openrecorder/app/RecordingService.java",
+             "            paused = false;\n            setRecordingState(RecordingState.RECORDING);",
+             "            paused = false;\n            if (overlayController != null) overlayController.setPaused(false);\n            setRecordingState(RecordingState.RECORDING);")
+replace_once("app/src/main/java/com/openrecorder/app/RecordingService.java",
+             """        if (finished.get() || !stopping.compareAndSet(false, true)) {
+            return;
+        }
+
+        Runnable scheduledStart = pendingStart;""",
+             """        if (finished.get() || !stopping.compareAndSet(false, true)) {
+            return;
+        }
+        mainHandler.post(() -> {
+            if (overlayController != null) {
+                overlayController.dismiss();
+                overlayController = null;
+            }
+        });
+
+        Runnable scheduledStart = pendingStart;""")
+replace_once("app/src/main/java/com/openrecorder/app/RecordingService.java",
+             """    public void onDestroy() {
+        unregisterReceiver(screenOffReceiver);""",
+             """    public void onDestroy() {
+        if (overlayController != null) {
+            overlayController.dismiss();
+            overlayController = null;
+        }
+        unregisterReceiver(screenOffReceiver);""")
+
+replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
+             "import android.provider.MediaStore",
+             "import android.provider.MediaStore\nimport android.provider.Settings")
+replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
+             """    private val captureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),""",
+             """    private val overlayPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        if (!Settings.canDrawOverlays(this)) {
+            showToast(R.string.overlay_permission_denied, Toast.LENGTH_LONG)
+        }
+        ensureAudioPermissionAndRequestCapture()
+    }
+
+    private val captureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),""")
+replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
+             """            state.recordingState == RecordingState.IDLE -> {
+                ensureAudioPermissionAndRequestCapture()
+            }""",
+             """            state.recordingState == RecordingState.IDLE -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                    overlayPermissionLauncher.launch(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName"),
+                        ),
+                    )
+                } else {
+                    ensureAudioPermissionAndRequestCapture()
+                }
+            }""")
+
+replace_once("app/src/main/res/values/strings.xml",
+             '    <string name="audio_source_help">',
+             '    <string name="overlay_permission_denied">لم يتم منح صلاحية الظهور فوق التطبيقات؛ سيعمل التسجيل من الإشعار دون أدوات الرسم العائمة.</string>\n    <string name="audio_source_help">')

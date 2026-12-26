@@ -27,9 +27,9 @@ VBR is enabled only when the selected hardware encoder advertises support. VBR i
 - 64 kbps AAC audio.
 - Microphone selected by default.
 - Audio sources: microphone, internal playback, both as independent AAC tracks, or no audio.
-- Additional video bitrate choices: 750 kbps, 1 Mbps, 1.5 Mbps, 2 Mbps, and higher rates.
+- Space-saving video bitrate choices: 350 kbps (maximum saving), 500 kbps, 750 kbps, 1 Mbps, 1.5 Mbps, 2 Mbps, and higher rates.
 
-At 500 kbps video + 64 kbps audio, the mathematical estimate is about 254 MB/hour before container overhead. The actual result depends on the device encoder, screen content, motion, and audio. Very low rates can blur small text or fast movement; test before treating the estimate as guaranteed.
+At 350 kbps video + 64 kbps audio, the mathematical estimate is about 186 MB/hour before container overhead. The 500 kbps default is about 254 MB/hour. The actual result depends on the device encoder, screen content, motion, and audio. Very low rates can blur small text or fast movement; test before treating the estimate as guaranteed.
 
 ## Audio limitations
 

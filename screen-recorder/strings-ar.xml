@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">إبراهيم لتسجيل الشاشة</string>
+    <string name="nav_record">التسجيل</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="nav_others">أخرى</string>
+    <string name="advanced_controls">إعدادات متقدمة</string>
+    <string name="advanced_controls_summary">خيارات إضافية للتسجيل والصلاحيات.</string>
+    <string name="nav_recordings">التسجيلات</string>
+    <string name="record_title">تسجيل الشاشة</string>
+    <string name="section_appearance">المظهر</string>
+    <string name="page_scale_label">حجم عناصر التطبيق</string>
+    <string name="section_options">إعدادات التسجيل</string>
+    <string name="section_about">حول التطبيق</string>
+    <string name="about_this_project">حول المشروع</string>
+    <string name="about_tagline">مسجل شاشة مفتوح المصدر.</string>
+    <string name="about_license">الترخيص</string>
+    <string name="about_license_value" translatable="false">GPL-3</string>
+    <string name="about_version">الإصدار</string>
+    <string name="about_version_value" translatable="false">1.0.5</string>
+    <string name="version_tap_thanks">شكرًا لاستخدام إبراهيم لتسجيل الشاشة.</string>
+    <string name="open_source_licenses">تراخيص البرمجيات المفتوحة المصدر</string>
+    <string name="open_source_license_summary">%1$s، %2$s</string>
+    <string name="navigate_back">رجوع</string>
+    <string name="library_activity_compose" translatable="false">Activity Compose</string>
+    <string name="library_core_ktx" translatable="false">AndroidX Core KTX</string>
+    <string name="library_androidx_annotation" translatable="false">AndroidX Annotation</string>
+    <string name="library_androidx_runtime_components" translatable="false">Additional AndroidX runtime components</string>
+    <string name="library_navigation_event_compose" translatable="false">AndroidX NavigationEvent Compose</string>
+    <string name="library_compose_foundation" translatable="false">Compose Foundation</string>
+    <string name="library_compose_material3_window_size_class" translatable="false">Compose Material 3 Window Size Class</string>
+    <string name="library_compose_runtime" translatable="false">Compose Runtime</string>
+    <string name="library_compose_ui" translatable="false">Compose UI</string>
+    <string name="library_jspecify" translatable="false">JSpecify</string>
+    <string name="library_kotlin_stdlib" translatable="false">Kotlin Standard Library</string>
+    <string name="library_kotlinx_coroutines" translatable="false">Kotlinx Coroutines</string>
+    <string name="library_material_kolor" translatable="false">MaterialKolor</string>
+    <string name="library_miuix_core" translatable="false">Miuix Core</string>
+    <string name="library_miuix_preference" translatable="false">Miuix Preference</string>
+    <string name="library_miuix_shader" translatable="false">Miuix Shader</string>
+    <string name="library_miuix_squircle" translatable="false">Miuix Squircle</string>
+    <string name="library_miuix_ui" translatable="false">Miuix UI</string>
+    <string name="library_poko_annotations" translatable="false">Poko Annotations</string>
+    <string name="library_aosp_systemui" translatable="false">Android Open Source Project (SystemUI)</string>
+    <string name="library_asterisk_ng" translatable="false">AsteriskNG</string>
+    <string name="license_apache_2" translatable="false">Apache-2.0</string>
+    <string name="license_gpl_3" translatable="false">GPL-3.0-only</string>
+    <string name="license_mit" translatable="false">MIT</string>
+    <string name="version_activity_compose" translatable="false">1.13.0</string>
+    <string name="version_core_ktx" translatable="false">1.17.0</string>
+    <string name="version_compose" translatable="false">1.11.1</string>
+    <string name="version_compose_material3_window_size_class" translatable="false">1.9.0</string>
+    <string name="version_navigation_event" translatable="false">1.1.2</string>
+    <string name="version_kotlin" translatable="false">2.4.10</string>
+    <string name="version_material_kolor" translatable="false">4.1.1</string>
+    <string name="version_miuix" translatable="false">0.9.3</string>
+    <string name="version_poko" translatable="false">0.21.1</string>
+    <string name="version_jspecify" translatable="false">1.0.0</string>
+    <string name="version_asterisk_ng" translatable="false">1.4.2</string>
+    <string name="url_activity_compose" translatable="false">https://developer.android.com/jetpack/androidx/releases/activity#1.13.0</string>
+    <string name="url_androidx" translatable="false">https://developer.android.com/jetpack/androidx</string>
+    <string name="url_core_ktx" translatable="false">https://developer.android.com/jetpack/androidx/releases/core#1.17.0</string>
+    <string name="url_androidx_annotation" translatable="false">https://developer.android.com/jetpack/androidx/releases/annotation</string>
+    <string name="url_navigation_event" translatable="false">https://developer.android.com/jetpack/androidx/releases/navigationevent#1.1.2</string>
+    <string name="url_compose_multiplatform" translatable="false">https://github.com/JetBrains/compose-multiplatform</string>
+    <string name="url_jspecify" translatable="false">https://jspecify.dev/</string>
+    <string name="url_kotlin" translatable="false">https://kotlinlang.org/</string>
+    <string name="url_kotlinx_coroutines" translatable="false">https://github.com/Kotlin/kotlinx.coroutines</string>
+    <string name="url_material_kolor" translatable="false">https://github.com/jordond/materialkolor</string>
+    <string name="url_miuix" translatable="false">https://github.com/compose-miuix-ui/miuix</string>
+    <string name="url_poko" translatable="false">https://github.com/drewhamilton/Poko</string>
+    <string name="url_aosp_license" translatable="false">https://source.android.com/docs/setup/about/licenses</string>
+    <string name="url_asterisk_ng" translatable="false">https://github.com/Asterisk4Magisk/AsteriskNG/releases/tag/v1.4.2</string>
+    <string name="view_on_github">عرض كود المصدر على GitHub</string>
+    <string name="github_url" translatable="false">https://github.com/Imimkoo/ibrahim-android-apps/tree/ibrahim-screen-recorder/screen-recorder</string>
+    <string name="github_open_failed">تعذر فتح GitHub.</string>
+    <string name="open_license">فتح الترخيص</string>
+    <string name="license_url" translatable="false">https://www.gnu.org/licenses/gpl-3.0.html</string>
+    <string name="license_open_failed">تعذر فتح صفحة الترخيص.</string>
+    <string name="section_status">حالة التسجيل</string>
+    <string name="audio_label">مصدر الصوت</string>
+    <string name="audio_none">بدون صوت</string>
+    <string name="audio_internal">صوت الجهاز</string>
+    <string name="audio_microphone">الميكروفون</string>
+    <string name="audio_both">صوت الجهاز والميكروفون معًا</string>
+    <string name="audio_source_help">اختر مصدر الصوت قبل التسجيل. بعض التطبيقات تمنع تسجيل صوتها الداخلي حتى عند اختيار هذا الخيار.</string>
+    <string name="language_label">لغة التطبيق</string>
+    <string name="language_arabic">العربية</string>
+    <string name="language_english">English</string>
+    <string name="theme_label">المظهر</string>
+    <string name="theme_system">حسب إعدادات الجهاز</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
+    <string name="theme_monet_system">حسب الجهاز (ألوان Monet)</string>
+    <string name="theme_monet_light">فاتح (ألوان Monet)</string>
+    <string name="theme_monet_dark">داكن (ألوان Monet)</string>
+    <string name="enable_predictive_back">تفعيل معاينة الرجوع</string>
+    <string name="enable_predictive_back_summary">معاينة الشاشة السابقة أثناء السحب للرجوع.</string>
+    <string name="floating_bottom_bar">إظهار شريط التنقل العائم</string>
+    <string name="floating_bottom_bar_summary">إظهار شريط التنقل فوق محتوى التطبيق.</string>
+    <string name="sample_rate_label">معدل أخذ عينات الصوت</string>
+    <string name="sample_rate_44">44.1 كيلوهرتز</string>
+    <string name="sample_rate_48">48 كيلوهرتز</string>
+    <string name="audio_bitrate_label">جودة الصوت</string>
+    <string name="audio_bitrate_64">64 كيلوبت/ث — موفّر</string>
+    <string name="audio_bitrate_128">128 كيلوبت/ث</string>
+    <string name="audio_bitrate_192">192 كيلوبت/ث</string>
+    <string name="audio_bitrate_256">256 كيلوبت/ث — أعلى جودة</string>
+    <string name="video_resolution_label">دقة الفيديو</string>
+    <string name="video_resolution_native">الدقة الأصلية للجهاز</string>
+    <string name="video_resolution_2160p">2160p (4K)</string>
+    <string name="video_resolution_1440p">1440p</string>
+    <string name="video_resolution_1080p">1080p (Full HD)</string>
+    <string name="video_resolution_720p">720p (موفّر)</string>
+    <string name="video_resolution_480p">480p</string>
+    <string name="video_frame_rate_label">معدل الإطارات</string>
+    <string name="video_frame_rate_auto">تلقائي</string>
+    <string name="video_frame_rate_120">120 إطار/ث</string>
+    <string name="video_frame_rate_90">90 إطار/ث</string>
+    <string name="video_frame_rate_60">60 إطار/ث</string>
+    <string name="video_frame_rate_30">30 إطار/ث — موصى به</string>
+    <string name="force_16_by_9_letterboxing">فرض نسبة 16:9 دون قص</string>
+    <string name="force_16_by_9_letterboxing_summary">إظهار كامل الشاشة داخل إطار 16:9 مع إضافة حواف عند الحاجة.</string>
+    <string name="stop_when_lock_screen">إيقاف التسجيل عند قفل الشاشة</string>
+    <string name="stop_when_lock_screen_summary">إيقاف التسجيل تلقائيًا عند قفل الجهاز.</string>
+    <string name="video_bitrate_label">معدل بيانات الفيديو</string>
+    <string name="video_bitrate_auto">تلقائي حسب الدقة</string>
+    <string name="video_bitrate_help">المعدل الأقل يوفر مساحة أكبر، لكنه قد يقلل وضوح النصوص الصغيرة والحركة السريعة.</string>
+    <string name="video_bitrate_500">توفير مساحة كبير — 500 كيلوبت/ث</string>
+    <string name="video_bitrate_750">توفير مساحة — 750 كيلوبت/ث</string>
+    <string name="video_bitrate_1000">متوازن — 1 ميجابت/ث</string>
+    <string name="video_bitrate_1500">جودة أعلى — 1.5 ميجابت/ث</string>
+    <string name="video_bitrate_2000">جودة عالية — 2 ميجابت/ث</string>
+    <string name="video_bitrate_4">4 ميجابت/ث</string>
+    <string name="video_bitrate_8">8 ميجابت/ث</string>
+    <string name="video_bitrate_16">16 ميجابت/ث</string>
+    <string name="video_bitrate_24">24 ميجابت/ث</string>
+    <string name="video_codec_label">ترميز الفيديو</string>
+    <string name="video_codec_h264">H.264 — توافق أوسع</string>
+    <string name="video_codec_h265">H.265 — حجم أقل غالبًا</string>
+    <string name="video_codec_not_supported">هذا الجهاز لا يدعم %1$s.</string>
+    <string name="recording_countdown_label">العد التنازلي قبل التسجيل</string>
+    <string name="countdown_0_seconds">بدون انتظار</string>
+    <string name="countdown_3_seconds">3 ثوانٍ</string>
+    <string name="countdown_5_seconds">5 ثوانٍ</string>
+    <string name="countdown_10_seconds">10 ثوانٍ</string>
+    <string name="naming_pattern_label">تنسيق اسم الملف</string>
+    <string name="naming_pattern_day_month_year">يوم-شهر-سنة</string>
+    <string name="naming_pattern_month_day_year">شهر-يوم-سنة</string>
+    <string name="naming_pattern_year_month_day">سنة-شهر-يوم</string>
+    <string name="naming_pattern_year_day_month">سنة-يوم-شهر</string>
+    <string name="recording_orientation_label">اتجاه التسجيل</string>
+    <string name="orientation_automatic">تلقائي</string>
+    <string name="orientation_portrait">طولي</string>
+    <string name="orientation_landscape">عرضي</string>
+    <string name="recordings_title">التسجيلات</string>
+    <string name="recordings_count">عدد الفيديوهات: %1$d</string>
+    <string name="recordings_loading">جارٍ تحميل التسجيلات…</string>
+    <string name="recordings_empty">لا توجد تسجيلات</string>
+    <string name="recordings_empty_summary">ستظهر تسجيلاتك هنا بعد حفظها.</string>
+    <string name="recordings_sort_by">ترتيب حسب</string>
+    <string name="recordings_sort_date">التاريخ</string>
+    <string name="recordings_sort_size">الحجم</string>
+    <string name="recordings_sort_duration">المدة</string>
+    <string name="recordings_load_error">تعذر تحميل التسجيلات</string>
+    <string name="recordings_load_error_summary">افتح هذا التبويب مرة أخرى لإعادة المحاولة.</string>
+    <string name="recordings_selected_count">تم تحديد %1$d</string>
+    <string name="select_recording">تحديد التسجيل</string>
+    <string name="select_all_recordings">تحديد كل التسجيلات</string>
+    <string name="open_recording">فتح التسجيل</string>
+    <string name="recording_selected">محدد</string>
+    <string name="delete_selected_recordings">حذف التسجيلات المحددة</string>
+    <string name="clear_recording_selection">إلغاء التحديد</string>
+    <string name="recordings_delete_partial">تم حذف %1$d، وتعذر حذف %2$d.</string>
+    <string name="recordings_delete_failed">تعذر حذف التسجيلات المحددة.</string>
+    <string name="recordings_delete_canceled">تم إلغاء الحذف.</string>
+    <plurals name="recordings_deleted">
+        <item quantity="one">تم حذف تسجيل واحد.</item>
+        <item quantity="other">تم حذف %1$d من التسجيلات.</item>
+    </plurals>
+    <string name="recording_untitled">تسجيل بدون عنوان</string>
+    <string name="recording_open_failed">لا يوجد تطبيق متاح لتشغيل هذا الفيديو.</string>
+    <string name="recording_unavailable">هذا التسجيل لم يعد متاحًا.</string>
+    <string name="start_recording">بدء التسجيل</string>
+    <string name="cancel_recording">إلغاء التسجيل</string>
+    <string name="stop_recording">إيقاف التسجيل</string>
+    <string name="status_idle">لا يوجد تسجيل قيد التشغيل</string>
+    <string name="status_preparing">جارٍ تجهيز التسجيل…</string>
+    <string name="status_recording">التسجيل يعمل الآن</string>
+    <string name="status_paused">التسجيل متوقف مؤقتًا</string>
+    <string name="status_saving">جارٍ حفظ التسجيل…</string>
+    <string name="status_countdown">سيبدأ التسجيل خلال %1$d</string>
+    <string name="status_idle_summary">راجع مصدر الصوت والجودة، ثم ابدأ التسجيل.</string>
+    <string name="status_preparing_summary">سيبدأ التقاط الشاشة بعد انتهاء العد التنازلي.</string>
+    <string name="status_recording_summary">استخدم الزر أدناه أو الإشعار لإيقاف التسجيل.</string>
+    <string name="status_paused_summary">يمكنك الاستئناف من الإشعار أو إيقاف التسجيل من هنا.</string>
+    <string name="status_saving_summary">جارٍ إنهاء ملف الفيديو وحفظه على الجهاز.</string>
+    <string name="status_countdown_summary">افتح الشاشة أو التطبيق الذي تريد تسجيله.</string>
+    <string name="permission_denied">تم إلغاء إذن تسجيل الشاشة.</string>
+    <string name="capture_permission_unavailable">تسجيل الشاشة غير متاح على هذا الجهاز.</string>
+    <string name="audio_permission_denied">مصدر الصوت المحدد يحتاج إلى إذن الميكروفون.</string>
+    <string name="audio_capture_failed">تعذر تسجيل الصوت. سيتم حفظ الفيديو بدون صوت؛ راجع إذن الميكروفون ومصدر الصوت.</string>
+    <string name="recording_failed">تعذر بدء التسجيل.</string>
+    <string name="pause_recording_failed">تعذر إيقاف التسجيل مؤقتًا.</string>
+    <string name="resume_recording_failed">تعذر استئناف التسجيل.</string>
+    <string name="stop_recording_failed">تعذر إيقاف التسجيل.</string>
+    <string name="saved_success">تم حفظ التسجيل في مجلد Movies/Ibrahim Screen Recorder.</string>
+    <string name="notification_channel">تسجيل الشاشة</string>
+    <string name="notification_recording_title">جارٍ تسجيل الشاشة</string>
+    <string name="notification_recording_text">التسجيل قيد التشغيل.</string>
+    <string name="notification_paused_time">متوقف مؤقتًا • %1$s</string>
+    <string name="notification_preparing">جارٍ تجهيز التسجيل…</string>
+    <string name="notification_saving">جارٍ إنهاء الفيديو وحفظه…</string>
+    <string name="notification_saved_title">تم حفظ التسجيل</string>
+    <string name="notification_saved_text">اضغط لمشاهدة الفيديو.</string>
+    <string name="notification_error_title">خطأ في التسجيل</string>
+    <string name="notification_error_text">تعذر تسجيل الفيديو أو حفظه.</string>
+    <string name="action_stop">إيقاف</string>
+    <string name="action_pause">إيقاف مؤقت</string>
+    <string name="action_resume">استئناف</string>
+    <string name="action_share">مشاركة</string>
+    <string name="recording_share_failed">تعذرت مشاركة التسجيل.</string>
+    <string name="action_delete">حذف</string>
+    <string name="recording_deleted">تم حذف التسجيل.</string>
+    <string name="recording_delete_failed">تعذر حذف التسجيل.</string>
+    <string name="share_video">مشاركة التسجيل</string>
+    <string name="quick_settings_tile_label">إبراهيم لتسجيل الشاشة</string>
+    <string name="quick_settings_preparing">جارٍ البدء</string>
+    <string name="quick_settings_recording">يسجل الآن</string>
+    <string name="quick_settings_paused">متوقف مؤقتًا</string>
+    <string name="quick_settings_saving">جارٍ الحفظ</string>
+    <string name="quick_settings_stopping">جارٍ الإيقاف</string>
+    <string name="quick_settings_description">%1$s، %2$s</string>
+    <string name="root_capture">التقاط بصلاحيات الجذر</string>
+    <string name="show_touches">إظهار مواضع اللمس</string>
+    <string name="section_root">صلاحيات الجذر</string>
+    <string name="root_capture_summary">تسجيل الشاشات المحمية بخاصية FLAG_SECURE على الأجهزة المتوافقة. لا يتجاوز حماية DRM.</string>
+    <string name="root_check_access">فحص صلاحيات الجذر</string>
+    <string name="root_status_unchecked">لم يتم الفحص في هذه الجلسة. اضغط لطلب الصلاحية.</string>
+    <string name="root_status_checking">في انتظار موافقة تطبيق إدارة الجذر…</string>
+    <string name="root_status_granted">تم منح صلاحيات الجذر (UID 0).</string>
+    <string name="root_status_denied">تم رفض صلاحيات الجذر. اسمح للتطبيق من مدير الجذر ثم أعد المحاولة.</string>
+    <string name="root_status_unavailable">صلاحيات الجذر غير متاحة؛ تعذر تشغيل أمر su.</string>
+    <string name="root_status_timeout">انتهت مهلة طلب الجذر. تحقق من مدير الصلاحيات ثم أعد المحاولة.</string>
+    <string name="root_status_error">تعذر التحقق من صلاحيات الجذر. اضغط لإعادة المحاولة.</string>
+    <string name="root_capture_failed">فشل إعداد الالتقاط بصلاحيات الجذر. تحقق من الصلاحيات ودعم الجهاز أو عطّل الخيارات المتقدمة.</string>
+    <string name="library_libsu">libsu (Core and Service)</string>
+    <string name="version_libsu" translatable="false">6.0.0</string>
+    <string name="url_libsu" translatable="false">https://github.com/topjohnwu/libsu</string>
+</resources>

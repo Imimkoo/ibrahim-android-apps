@@ -726,3 +726,14 @@ replace_once("app/src/main/res/values/strings.xml",
 replace_english_once(
     '    <string name="audio_source_help">',
     '    <string name="overlay_permission_denied">Overlay permission was not granted. Recording will still work from the notification, without floating drawing tools.</string>\n    <string name="audio_source_help">')
+
+# Give the studio its own Android identity so it installs beside the earlier prototype.
+replace_once("app/build.gradle",
+             "applicationId 'com.openrecorder.app'",
+             "applicationId 'com.ibrahim.screenrecorder'")
+replace_once("app/build.gradle",
+             "versionCode 10005",
+             "versionCode 20001")
+replace_once("app/build.gradle",
+             "versionName '1.0.5'",
+             "versionName '2.0.0'")

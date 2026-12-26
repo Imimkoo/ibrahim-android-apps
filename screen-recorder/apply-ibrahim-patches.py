@@ -21,6 +21,7 @@ replace_once("app/src/main/java/com/openrecorder/app/RecordingOptions.java",
     static final int VIDEO_BITRATE_24_MBPS = 24_000_000;
     static final int DEFAULT_VIDEO_BITRATE = VIDEO_BITRATE_AUTO;""",
 """    static final int VIDEO_BITRATE_AUTO = 0;
+    static final int VIDEO_BITRATE_350_KBPS = 350_000;
     static final int VIDEO_BITRATE_500_KBPS = 500_000;
     static final int VIDEO_BITRATE_750_KBPS = 750_000;
     static final int VIDEO_BITRATE_1_MBPS = 1_000_000;
@@ -36,7 +37,8 @@ replace_once("app/src/main/java/com/openrecorder/app/RecordingOptions.java",
                 || value == VIDEO_BITRATE_8_MBPS
                 || value == VIDEO_BITRATE_16_MBPS
                 || value == VIDEO_BITRATE_24_MBPS) {""",
-"""        if (value == VIDEO_BITRATE_500_KBPS
+"""        if (value == VIDEO_BITRATE_350_KBPS
+                || value == VIDEO_BITRATE_500_KBPS
                 || value == VIDEO_BITRATE_750_KBPS
                 || value == VIDEO_BITRATE_1_MBPS
                 || value == VIDEO_BITRATE_1_5_MBPS
@@ -102,6 +104,7 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
             RecordingOptions.VIDEO_BITRATE_4_MBPS,""",
 """        val VIDEO_BITRATES = listOf(
             RecordingOptions.VIDEO_BITRATE_AUTO,
+            RecordingOptions.VIDEO_BITRATE_350_KBPS,
             RecordingOptions.VIDEO_BITRATE_500_KBPS,
             RecordingOptions.VIDEO_BITRATE_750_KBPS,
             RecordingOptions.VIDEO_BITRATE_1_MBPS,
@@ -114,6 +117,7 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/SettingsScreen.kt",
             context.getString(R.string.video_bitrate_4),""",
 """        listOf(
             context.getString(R.string.video_bitrate_auto),
+            context.getString(R.string.video_bitrate_350),
             context.getString(R.string.video_bitrate_500),
             context.getString(R.string.video_bitrate_750),
             context.getString(R.string.video_bitrate_1000),
@@ -140,7 +144,8 @@ replace_english_once(
     '<string name="video_bitrate_auto">Auto (resolution-based)</string>')
 replace_english_once(
     '    <string name="video_bitrate_4">4 Mbps</string>',
-    '''    <string name="video_bitrate_500">Space saver — 500 kbps</string>
+    '''    <string name="video_bitrate_350">Maximum space saving — 350 kbps</string>
+    <string name="video_bitrate_500">Space saver — 500 kbps</string>
     <string name="video_bitrate_750">Economy — 750 kbps</string>
     <string name="video_bitrate_1000">Balanced — 1 Mbps</string>
     <string name="video_bitrate_1500">Higher quality — 1.5 Mbps</string>

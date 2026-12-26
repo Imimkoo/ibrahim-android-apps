@@ -389,8 +389,8 @@ import android.widget.TextView
 
 internal class RecorderOverlayController(
     private val context: Context,
-    private val onPauseToggle: () -> Unit,
-    private val onStop: () -> Unit,
+    private val onPauseToggle: Runnable,
+    private val onStop: Runnable,
 ) {
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var controls: LinearLayout? = null
@@ -422,10 +422,10 @@ internal class RecorderOverlayController(
             setPadding(0, 0, (8 * density).toInt(), 0)
         }
         pauseButton = makeButton(if (paused) "استئناف" else "إيقاف مؤقت") {
-            onPauseToggle()
+            onPauseToggle.run()
         }
         val penButton = makeButton("قلم") { toggleDrawing() }
-        val stopButton = makeButton("إنهاء") { onStop() }
+        val stopButton = makeButton("إنهاء") { onStop.run() }
         bar.addView(handle)
         bar.addView(status)
         bar.addView(pauseButton)

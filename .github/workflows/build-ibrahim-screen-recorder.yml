@@ -1,0 +1,102 @@
+name: Build Ibrahim Screen Recorder
+
+on:
+  push:
+    branches:
+      - ibrahim-screen-recorder
+    paths:
+      - "screen-recorder/**"
+      - ".github/workflows/build-ibrahim-screen-recorder.yml"
+  pull_request:
+    paths:
+      - "screen-recorder/**"
+      - ".github/workflows/build-ibrahim-screen-recorder.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ibrahim-screen-recorder-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out Ibrahim build scripts
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          test -d "$SDK_ROOT/cmdline-tools"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0"
+
+      - name: Fetch pinned OpenRecorder source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/NoneBaiano/OpenRecorder.git "$RUNNER_TEMP/OpenRecorder"
+          git -C "$RUNNER_TEMP/OpenRecorder" checkout a88f3dbeeb07a3e30b93c6898ad61182c19799c0
+
+      - name: Apply Ibrahim screen-recording profile
+        run: |
+          set -euo pipefail
+          python3 screen-recorder/apply-ibrahim-patches.py "$RUNNER_TEMP/OpenRecorder"
+
+      - name: Run unit tests and build APK
+        shell: bash
+        working-directory: ${{ runner.temp }}/OpenRecorder
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          cp "$APK" "$GITHUB_WORKSPACE/Ibrahim-Screen-Recorder-debug.apk"
+          sha256sum "$APK" | tee "$GITHUB_WORKSPACE/Ibrahim-Screen-Recorder-debug.apk.sha256"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ibrahim-Screen-Recorder-${{ github.run_number }}
+          path: |
+            Ibrahim-Screen-Recorder-debug.apk
+            Ibrahim-Screen-Recorder-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish APK release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ibrahim-screen-recorder'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="ibrahim-screen-recorder-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            "$GITHUB_WORKSPACE/Ibrahim-Screen-Recorder-debug.apk" \
+            "$GITHUB_WORKSPACE/Ibrahim-Screen-Recorder-debug.apk.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Ibrahim Screen Recorder build ${GITHUB_RUN_NUMBER}" \
+            --notes "Built from pinned OpenRecorder source with Ibrahim's OPPO Reno 8 Z HEVC/VBR profile. Validate screen quality and file size on-device; this build does not claim a guaranteed MB/hour result."
+          echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

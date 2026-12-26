@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ibrahim-screen-recorder
+      - ibrahim-screen-recorder-studio
     paths:
       - "screen-recorder/**"
       - ".github/workflows/build-ibrahim-screen-recorder.yml"
@@ -86,17 +87,17 @@ jobs:
           retention-days: 30
 
       - name: Publish APK release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/ibrahim-screen-recorder'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ibrahim-screen-recorder-studio'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          TAG="ibrahim-screen-recorder-${GITHUB_RUN_NUMBER}"
+          TAG="ibrahim-screen-recorder-studio-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
             "$GITHUB_WORKSPACE/Ibrahim-Screen-Recorder-debug.apk" \
             "$GITHUB_WORKSPACE/Ibrahim-Screen-Recorder-debug.apk.sha256" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ibrahim Screen Recorder build ${GITHUB_RUN_NUMBER}" \
-            --notes "Arabic-first build with English as an option. Default is microphone audio, HEVC 720p/30 fps, and a 500 kbps video target with 64 kbps AAC. Actual size and clarity still require on-device testing."
+            --notes "Arabic-first screen-recording studio with optional English, floating pause/resume/stop controls and on-screen drawing. Default is microphone audio, HEVC 720p/30 fps, and a 500 kbps video target with 64 kbps AAC. Live hardware encoding keeps the MP4 compressed during capture; actual size and clarity still require on-device testing."
           echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

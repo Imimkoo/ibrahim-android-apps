@@ -1,0 +1,81 @@
+name: Build Ibrahim Screen Recorder APK
+
+on:
+  push:
+    branches:
+      - feature/ibrahim-screen-recorder
+    paths:
+      - "screen-recorder/**"
+      - ".github/workflows/build-ibrahim-screen-recorder.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ibrahim-screen-recorder-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Ibrahim workspace
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Fetch pinned upstream recorder
+        run: |
+          git clone --no-checkout https://github.com/Drenzzz/Captord.git /tmp/Captord
+          git -C /tmp/Captord checkout 2052189c92cdc86c7fc421127f7429ccae493f72
+
+      - name: Apply Ibrahim device profile
+        run: python3 screen-recorder/patch_captord.py /tmp/Captord
+
+      - name: Build debug APK
+        working-directory: /tmp/Captord
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify and fingerprint APK
+        id: apk
+        run: |
+          APK=/tmp/Captord/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          mkdir -p dist
+          cp "$APK" dist/Ibrahim-Recorder-debug.apk
+          sha256sum dist/Ibrahim-Recorder-debug.apk | tee dist/SHA256SUMS.txt
+          echo "apk_path=dist/Ibrahim-Recorder-debug.apk" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum dist/Ibrahim-Recorder-debug.apk | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ibrahim-Recorder-${{ github.run_number }}
+          path: |
+            dist/Ibrahim-Recorder-debug.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ibrahim-screen-recorder-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" dist/Ibrahim-Recorder-debug.apk dist/SHA256SUMS.txt \
+            --title "Ibrahim Screen Recorder — build ${GITHUB_RUN_NUMBER}" \
+            --notes "Experimental first device-tuned build. Default: H.264 hardware encoder preferred, VBR, 30 FPS, 650 kbps target video, AAC microphone audio at 64 kbps mono. This bitrate is a target, not a measured file-size guarantee. Test the APK on the OPPO Reno 8 Z for encoder selection, playback integrity, audio sync, and quality."

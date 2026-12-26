@@ -475,7 +475,9 @@ internal class RecorderOverlayController(
 
     fun setPaused(value: Boolean) {
         paused = value
-        pauseButton?.text = if (value) "استئناف" else "إيقاف مؤقت"
+        pauseButton?.post {
+            pauseButton?.text = if (value) "استئناف" else "إيقاف مؤقت"
+        }
     }
 
     fun dismiss() {
@@ -716,3 +718,6 @@ replace_once("app/src/main/kotlin/com/openrecorder/app/MainActivity.kt",
 replace_once("app/src/main/res/values/strings.xml",
              '    <string name="audio_source_help">',
              '    <string name="overlay_permission_denied">لم يتم منح صلاحية الظهور فوق التطبيقات؛ سيعمل التسجيل من الإشعار دون أدوات الرسم العائمة.</string>\n    <string name="audio_source_help">')
+replace_english_once(
+    '    <string name="audio_source_help">',
+    '    <string name="overlay_permission_denied">Overlay permission was not granted. Recording will still work from the notification, without floating drawing tools.</string>\n    <string name="audio_source_help">')

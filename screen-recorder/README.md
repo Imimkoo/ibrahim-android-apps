@@ -1,36 +1,48 @@
-# Ibrahim Screen Recorder
+# إبراهيم لتسجيل الشاشة — Ibrahim Screen Recorder Studio
 
-Arabic-first Android screen recorder based on [OpenRecorder](https://github.com/NoneBaiano/OpenRecorder), with English available from the in-app language selector.
+An Arabic-first Android screen recorder based on [OpenRecorder](https://github.com/NoneBaiano/OpenRecorder), with English available from the in-app language selector.
 
-## Recording defaults
+## Recording experience
 
-- Full-device screen capture through Android MediaProjection.
-- Video is encoded during recording with Android MediaCodec and written directly to MP4 with MediaMuxer; there is no second compression pass after recording.
-- Hardware HEVC/H.265 is the default on the target OPPO Reno 8 Z; H.264 remains selectable.
-- Default profile: 720p, 30 fps, 500 kbps target video bitrate, and 64 kbps AAC audio.
-- Audio source choices: microphone, internal device playback, both mixed together, or no audio. Microphone is selected on first launch.
-- Existing installations that were silently set to "No audio" by the first build are migrated once to microphone; a deliberate later choice of "No audio" is preserved.
-- VBR is enabled only when the selected encoder advertises support.
-- Video bitrate choices include 500/750 kbps, 1/1.5/2 Mbps, and higher rates.
+- Capture the full device display through Android MediaProjection.
+- A floating control bar stays above other apps: pause/resume, draw, and stop.
+- Drawing mode supports red/yellow/green ink, undo, clear, and close.
+- Notification controls remain available if overlay permission is declined.
+- Recording continues in a foreground service if the app is moved to the background.
+- Recordings are listed in the app with playback, sharing, sorting, and deletion.
 
-At the default target rates, 500 kbps video plus 64 kbps audio corresponds to approximately 254 MB per hour before MP4/container overhead. This is a rate target, not a guaranteed file size: hardware encoders may differ, and complex or fast-moving screens can require more bits or show reduced detail at low rates.
+## Live compression pipeline
 
-The "Auto" bitrate option is resolution/frame-rate based; it does not detect motion or dynamically switch presets. VBR lets a compatible encoder vary its allocation, but does not guarantee intelligent motion-aware quality changes.
+Screen frames are delivered to a hardware MediaCodec encoder through a Surface. The encoder runs asynchronously and writes compressed H.265/H.264 samples directly into MP4 through MediaMuxer. The app does not create an uncompressed screen-video file and does not wait until the end to compress the whole recording.
 
-## Audio notes
+The asynchronous encoder output callback continues draining already-submitted frames when capture is paused. No new screen frames are added while paused. This avoids an unbounded raw-frame queue; it is preferable to recording huge files and launching a second app to compress them.
 
-Internal audio capture uses Android playback-capture APIs. It depends on the other app allowing its audio to be captured; some streaming, calling, banking, and protected-content apps block it. Microphone recording requires the Android microphone permission.
+VBR is enabled only when the selected hardware encoder advertises support. VBR is not a motion detector or a guarantee of a particular file size.
 
-## Validation
+## Default profile
 
-This is a new low-space starting profile, not yet verified on the target phone by a user recording. Validate a still screen with speech, ordinary scrolling, and fast movement on the OPPO Reno 8 Z. Compare actual MB/hour and inspect text clarity before settling on a higher or lower bitrate.
+- Hardware HEVC/H.265 where supported; H.264 remains selectable.
+- 720p, 30 fps.
+- 500 kbps target video bitrate.
+- 64 kbps AAC audio.
+- Microphone selected by default.
+- Audio sources: microphone, internal playback, both as independent AAC tracks, or no audio.
+- Additional video bitrate choices: 750 kbps, 1 Mbps, 1.5 Mbps, 2 Mbps, and higher rates.
 
-The supplied device codec inventory reports AV1 encoding as software-only and limited to 720×720, so the default full-device recording path uses hardware HEVC instead.
+At 500 kbps video + 64 kbps audio, the mathematical estimate is about 254 MB/hour before container overhead. The actual result depends on the device encoder, screen content, motion, and audio. Very low rates can blur small text or fast movement; test before treating the estimate as guaranteed.
+
+## Audio limitations
+
+Microphone recording requires Android's microphone permission. Internal playback capture is subject to Android policy and the source app's capture policy; some apps block it. When both sources are selected, the app stores separate AAC tracks rather than silently mixing them into one track.
+
+## Device target
+
+Test target: OPPO Reno 8 Z (CPH2457), Android 14, Snapdragon 695. The available device codec inventory reports hardware H.264/H.265 encoding; AV1 encoding is software-only and limited, so it is not selected for screen recording.
+
+## Build and validation
+
+GitHub Actions checks the upstream unit tests, builds the debug APK, uploads a 30-day artifact, and publishes a release. CI success validates compilation and unit tests, not real-world quality, audio permissions, thermal behavior, or exact MB/hour on the target phone. Those still require a device test.
 
 ## Upstream and license
 
-Built from OpenRecorder commit `a88f3dbeeb07a3e30b93c6898ad61182c19799c0`. OpenRecorder is licensed under GPL-3.0. The upstream LICENSE, NOTICE, and third-party attributions remain in the built source tree. This repository stores the reproducible patch script, Arabic resources, and CI build workflow rather than duplicating upstream code.
-
-## Build
-
-GitHub Actions clones the pinned upstream revision, applies `apply-ibrahim-patches.py`, runs Android unit tests, builds the debug APK, and publishes the APK as a GitHub Release asset.
+Built from OpenRecorder commit `a88f3dbeeb07a3e30b93c6898ad61182c19799c0`. OpenRecorder is GPL-3.0. Its license and attribution files are retained in the build source tree. The floating annotation controller is original project code.

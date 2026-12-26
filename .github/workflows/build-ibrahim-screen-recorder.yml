@@ -99,5 +99,5 @@ jobs:
             "$GITHUB_WORKSPACE/Ibrahim-Screen-Recorder-debug.apk.sha256" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ibrahim Screen Recorder build ${GITHUB_RUN_NUMBER}" \
-            --notes "Arabic-first screen-recording studio with optional English, floating pause/resume/stop controls and on-screen drawing. Default is microphone audio, HEVC 720p/30 fps, and a 500 kbps video target with 64 kbps AAC. Live hardware encoding keeps the MP4 compressed during capture; actual size and clarity still require on-device testing."
+            --notes "Arabic-first screen-recording studio with optional English, floating pause/resume/stop controls and on-screen drawing. Default is microphone audio, HEVC 720p/30 fps, and a 500 kbps video target with 64 kbps AAC; a 350 kbps maximum-space-saving option is also available. Live hardware encoding keeps the MP4 compressed during capture; actual size and clarity still require on-device testing."
           echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

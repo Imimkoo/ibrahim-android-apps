@@ -38,6 +38,12 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
+      - name: Set up upstream Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+          cache-disabled: true
+
       - name: Clone the selected open-source Android platform
         shell: bash
         run: |
@@ -66,8 +72,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/hikari"
           export GIT_SHA="$GITHUB_SHA"
-          chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain
+          gradle :app:assembleDebug --no-daemon --stacktrace --console=plain
           APK="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*arm64-v8a*debug.apk' | head -n 1)"
           if [ -z "$APK" ]; then
             APK="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*universal*debug.apk' | head -n 1)"

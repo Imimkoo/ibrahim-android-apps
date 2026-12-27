@@ -316,7 +316,7 @@ if home_content.count(active_old) != 1:
 home_content = home_content.replace(active_old, active_new, 1)
 
 rows_anchor = '''    val uniqueRows = remember(rows) {
-        rows.distinctBy { it.key.ifBlank { "\${it.providerName}|\${it.title}" } }
+        rows.distinctBy { it.key.ifBlank { "${it.providerName}|${it.title}" } }
     }
 '''
 rows_new = rows_anchor + '''    val unifiedFeedItems = remember(uniqueRows) {
@@ -354,7 +354,7 @@ feed_pattern = re.compile(
     re.MULTILINE,
 )
 feed_replacement = '''com.hikari.app.customization.HomeUiTemplate.MAGAZINE_FEED -> {
-                        items(unifiedFeedItems, key = { "ibrahim-feed-\${it.uniqueId}" }) { media ->
+                        items(unifiedFeedItems, key = { "ibrahim-feed-${it.uniqueId}" }) { media ->
                             val sourceName = providers.firstOrNull {
                                 it.config.id == media.providerId
                             }?.config?.name.orEmpty()

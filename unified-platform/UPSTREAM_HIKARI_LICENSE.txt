@@ -1,0 +1,4 @@
+Hikari upstream source is licensed under GNU General Public License v3.0.
+Upstream repository: https://github.com/codegeasse1/hikari
+This integration clones the upstream source at build time, applies the patcher in this directory, and publishes the corresponding patched source archive with the APK.
+See the cloned source tree's LICENSE and THIRD_PARTY_NOTICES.md for complete upstream and dependency notices.

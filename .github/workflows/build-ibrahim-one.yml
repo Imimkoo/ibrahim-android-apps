@@ -1,0 +1,118 @@
+name: Build Ibrahim One Android APK
+
+on:
+  push:
+    branches:
+      - ibrahim-one-adult-hub
+    paths:
+      - "unified-platform/**"
+      - ".github/workflows/build-ibrahim-one.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout Ibrahim Android Apps workspace
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Clone the selected open-source Android platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/codegeasse1/hikari.git "$RUNNER_TEMP/hikari"
+          git -C "$RUNNER_TEMP/hikari" rev-parse HEAD | tee "$RUNNER_TEMP/hikari-upstream-commit.txt"
+
+      - name: Apply Ibrahim One integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 unified-platform/patch_hikari.py "$RUNNER_TEMP/hikari"
+
+      - name: Fetch upstream AI voice library required by Hikari
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/hikari/app/libs"
+          curl --fail --location --retry 4 --retry-delay 3             "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar"             -o "$RUNNER_TEMP/hikari/app/libs/sherpa-onnx.aar"
+          SIZE="$(stat -c%s "$RUNNER_TEMP/hikari/app/libs/sherpa-onnx.aar")"
+          test "$SIZE" -gt 10000000
+
+      - name: Build ARM64 Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/hikari"
+          export GIT_SHA="$GITHUB_SHA"
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain
+          APK="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*arm64-v8a*debug.apk' | head -n 1)"
+          if [ -z "$APK" ]; then
+            APK="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*universal*debug.apk' | head -n 1)"
+          fi
+          if [ -z "$APK" ]; then
+            echo "No installable ARM64 or universal debug APK was produced."
+            find app/build/outputs/apk -type f -name '*.apk' -print
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$APK" "$GITHUB_WORKSPACE/dist/Ibrahim-One-ARM64.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$GITHUB_WORKSPACE/dist/Ibrahim-One-ARM64.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$GITHUB_WORKSPACE/dist/Ibrahim-One-ARM64.apk" | grep "package: name='com.ibrahim.one'"
+          sha256sum "$GITHUB_WORKSPACE/dist/Ibrahim-One-ARM64.apk" > "$GITHUB_WORKSPACE/dist/SHA256SUMS.txt"
+
+      - name: Package corresponding patched source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp unified-platform/UPSTREAM_HIKARI_LICENSE.txt "$RUNNER_TEMP/hikari/LICENSE-IBRAHIM-ONE-UPSTREAM.txt"
+          cp "$RUNNER_TEMP/hikari-upstream-commit.txt" "$RUNNER_TEMP/hikari/HIKARI-UPSTREAM-COMMIT.txt"
+          cd "$RUNNER_TEMP"
+          zip -qr "$GITHUB_WORKSPACE/dist/ibrahim-one-source.zip" hikari
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ibrahim-One-ARM64
+          path: |
+            dist/Ibrahim-One-ARM64.apk
+            dist/SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Publish installable APK and matching source
+        shell: bash
+        env:
+          GH_TOKEN: ${"$"}{{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="ibrahim-one-latest"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && EXISTS=yes || EXISTS=no
+          if [ "$EXISTS" = "yes" ]; then
+            gh release upload "$TAG"               dist/Ibrahim-One-ARM64.apk               dist/SHA256SUMS.txt               dist/ibrahim-one-source.zip               --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY"               --title "Ibrahim One — Android ARM64"               --notes "Built from Hikari with the Ibrahim One integration. The APK is a debug-signed installable build. Source archive includes the exact Hikari checkout plus the integration."
+          else
+            gh release create "$TAG"               dist/Ibrahim-One-ARM64.apk               dist/SHA256SUMS.txt               dist/ibrahim-one-source.zip               --repo "$GITHUB_REPOSITORY" --prerelease               --title "Ibrahim One — Android ARM64"               --notes "Built from Hikari with the Ibrahim One integration. The APK is a debug-signed installable build. Source archive includes the exact Hikari checkout plus the integration."
+          fi

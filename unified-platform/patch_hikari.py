@@ -210,3 +210,184 @@ player_file.write_text(player_content.replace(method_anchor, buffer_methods + me
 print("Ibrahim One source integration applied.")
 print("Independent package: com.ibrahim.one")
 print("Adult-only bootstrap, native MPV buffer control, and site WebView fallback retained.")
+
+
+# Simplify Hikari's multi-section discovery UI into one YouTube-like video feed.
+home_file = hikari / "app/src/main/java/com/hikari/app/ui/screens/HomeScreen.kt"
+home_content = home_file.read_text(encoding="utf-8")
+
+home_helper = r'''
+@Composable
+private fun IbrahimOneTopBar(onSearch: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Ibrahim One",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier.size(42.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
+                .clickable(onClick = onSearch),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.Search, contentDescription = "بحث", modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+@Composable
+private fun IbrahimOneVideoCard(
+    item: MediaItem,
+    sourceName: String,
+    onClick: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF141820))
+                .clickable(onClick = onClick),
+        ) {
+            AsyncImage(
+                model = Artwork.tvHeroModel(item).first ?: Artwork.model(item),
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    sourceName.firstOrNull()?.uppercase() ?: "▶",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    sourceName.ifBlank { "Video source" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+    }
+}
+'''
+home_anchor = "@Composable\nfun HomeScreen(nav: NavHostController) {"
+if home_content.count(home_anchor) != 1:
+    raise SystemExit("Could not find Hikari HomeScreen insertion point")
+home_content = home_content.replace(home_anchor, home_helper + "\n" + home_anchor, 1)
+
+active_old = '''        val activeHomeTpl = if (!tvHome && homeStudioCfg.studioHubEnabled) {
+            homeStudioCfg.homeUiTemplate
+        } else com.hikari.app.customization.HomeUiTemplate.CLASSIC'''
+active_new = '''        val activeHomeTpl = if (!tvHome) {
+            com.hikari.app.customization.HomeUiTemplate.MAGAZINE_FEED
+        } else com.hikari.app.customization.HomeUiTemplate.CLASSIC'''
+if home_content.count(active_old) != 1:
+    raise SystemExit("Could not set Ibrahim One's single-feed home mode")
+home_content = home_content.replace(active_old, active_new, 1)
+
+rows_anchor = '''    val uniqueRows = remember(rows) {
+        rows.distinctBy { it.key.ifBlank { "\${it.providerName}|\${it.title}" } }
+    }
+'''
+rows_new = rows_anchor + '''    val unifiedFeedItems = remember(uniqueRows) {
+        uniqueRows.flatMap { it.items }
+            .filterNot { isReadMediaItem(it) }
+            .distinctBy { it.uniqueId }
+    }
+'''
+if home_content.count(rows_anchor) != 1:
+    raise SystemExit("Could not find unique catalog rows for the unified feed")
+home_content = home_content.replace(rows_anchor, rows_new, 1)
+
+topbar_old = '''                    HomeTemplateTopBar(
+                        template = activeHomeTpl,
+                        providerLabel = tplProviderLabel,
+                        onPickProvider = { showPicker = true },
+                        onSearch = openSearch,
+                        onSettings = openSettings,
+                    )'''
+if home_content.count(topbar_old) != 1:
+    raise SystemExit("Could not replace the template top bar")
+home_content = home_content.replace(topbar_old, "                    IbrahimOneTopBar(onSearch = openSearch)", 1)
+
+hero_comment = "// Every full-page Home layout opens with the same real,"
+hero_pos = home_content.find(hero_comment)
+if hero_pos < 0:
+    raise SystemExit("Could not locate the full-page hero banner block")
+hero_if = home_content.find("if (featured.isNotEmpty())", hero_pos)
+if hero_if < 0:
+    raise SystemExit("Could not locate the featured banner condition")
+home_content = home_content[:hero_if] + "if (false && featured.isNotEmpty())" + home_content[hero_if + len("if (featured.isNotEmpty())"):]
+
+feed_pattern = re.compile(
+    r"com\.hikari\.app\.customization\.HomeUiTemplate\.MAGAZINE_FEED -> \{\n[\s\S]*?\n                    \}\n                    com\.hikari\.app\.customization\.HomeUiTemplate\.CINEMA_WALL -> \{",
+    re.MULTILINE,
+)
+feed_replacement = '''com.hikari.app.customization.HomeUiTemplate.MAGAZINE_FEED -> {
+                        items(unifiedFeedItems, key = { "ibrahim-feed-\${it.uniqueId}" }) { media ->
+                            val sourceName = providers.firstOrNull {
+                                it.config.id == media.providerId
+                            }?.config?.name.orEmpty()
+                            IbrahimOneVideoCard(
+                                item = media,
+                                sourceName = sourceName,
+                                onClick = { playMedia(media) },
+                            )
+                        }
+                    }
+                    com.hikari.app.customization.HomeUiTemplate.CINEMA_WALL -> {'''
+home_content, feed_count = feed_pattern.subn(feed_replacement, home_content, count=1)
+if feed_count != 1:
+    raise SystemExit("Could not replace the magazine layout with a flat video feed")
+
+pill_old = "        if (!TvMode.current() && !premHome) {"
+pill_new = "        if (!TvMode.current() && !premHome && activeHomeTpl == com.hikari.app.customization.HomeUiTemplate.CLASSIC) {"
+if home_content.count(pill_old) != 1:
+    raise SystemExit("Could not disable the extra provider overlay on Ibrahim One home")
+home_content = home_content.replace(pill_old, pill_new, 1)
+home_file.write_text(home_content, encoding="utf-8")
+
+# Keep navigation deliberately small: Home and Search only.
+nav_file = hikari / "app/src/main/java/com/hikari/app/ui/navigation/AppNav.kt"
+nav_content = nav_file.read_text(encoding="utf-8")
+tabs_pattern = re.compile(r"val BottomTabs = listOf\([\s\S]*?\n\)", re.MULTILINE)
+tabs_replacement = '''val BottomTabs = listOf(
+    BottomTab(Routes.HOME, "الرئيسية", Icons.Filled.Home),
+    BottomTab(Routes.SEARCH, "بحث", Icons.Filled.Search),
+)'''
+nav_content, tabs_count = tabs_pattern.subn(tabs_replacement, nav_content, count=1)
+if tabs_count != 1:
+    raise SystemExit("Could not simplify the bottom navigation")
+nav_file.write_text(nav_content, encoding="utf-8")
+
+print("Ibrahim One YouTube-like feed applied: flat vertical video cards, direct autoplay, Home/Search navigation.")

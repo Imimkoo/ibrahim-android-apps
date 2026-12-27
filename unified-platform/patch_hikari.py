@@ -148,9 +148,7 @@ if player_content.count(player_anchor) != 1:
     raise SystemExit("Could not find the player control initialisation point")
 player_content = player_content.replace(player_anchor, player_insert, 1)
 
-method_anchor = (
-    "    /** Puts every button in its configured slot. Buttons the player itself hides\n"
-)
+method_anchor = "    private fun applyControlLayout() {"
 buffer_methods = (
     "    private fun bufferDp(value: Int): Int =\n"
     "        (value * resources.displayMetrics.density + 0.5f).toInt()\n\n"
@@ -204,11 +202,10 @@ buffer_methods = (
     "            .setNegativeButton(\"إغلاق\", null)\n"
     "            .show()\n"
     "    }\n\n"
-    "    /** Puts every button in its configured slot. Buttons the player itself hides\n"
 )
 if player_content.count(method_anchor) != 1:
     raise SystemExit("Could not find the player control helper insertion point")
-player_file.write_text(player_content.replace(method_anchor, buffer_methods, 1), encoding="utf-8")
+player_file.write_text(player_content.replace(method_anchor, buffer_methods + method_anchor, 1), encoding="utf-8")
 
 print("Ibrahim One source integration applied.")
 print("Independent package: com.ibrahim.one")

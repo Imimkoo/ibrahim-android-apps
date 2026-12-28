@@ -1,0 +1,139 @@
+name: Build Ibrahim One (Independent)
+
+on:
+  push:
+    branches:
+      - ibrahim-one-independent
+    paths:
+      - "ibrahim-one/**"
+      - ".github/workflows/build-ibrahim-one-independent.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ibrahim-one-independent-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ARM64 Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CINERA_REF: 1184bba7190a6d4f3fee060b953d7316b1156d04
+      MPV_TAG: 2026-09-17
+    steps:
+      - name: Checkout Ibrahim One integration
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Fetch pinned Cinera source engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/askairt/cineratv.git "$RUNNER_TEMP/cineratv"
+          git -C "$RUNNER_TEMP/cineratv" checkout --detach "$CINERA_REF"
+          test -f "$RUNNER_TEMP/cineratv/app/src/main/java/io/github/askairt/cineratv/data/provider/CloudStreamResolver.kt"
+
+      - name: Fetch pinned MPV native build
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$MPV_TAG" https://github.com/mpv-android/mpv-android.git "$RUNNER_TEMP/mpv-android"
+          curl --fail --location --retry 4 --retry-delay 2 \
+            "https://github.com/mpv-android/mpv-android/releases/download/$MPV_TAG/app-default-arm64-v8a-release.apk" \
+            -o "$RUNNER_TEMP/mpv-arm64.apk"
+          python3 - "$RUNNER_TEMP/mpv-arm64.apk" "$RUNNER_TEMP/cineratv/app/src/main/jniLibs/arm64-v8a" <<'PY'
+          from pathlib import Path
+          import hashlib
+          import sys
+          import zipfile
+
+          apk = Path(sys.argv[1])
+          target = Path(sys.argv[2])
+          target.mkdir(parents=True, exist_ok=True)
+          required = {"libmpv.so", "libplayer.so"}
+          found = set()
+          with zipfile.ZipFile(apk) as archive:
+              for name in archive.namelist():
+                  prefix = "lib/arm64-v8a/"
+                  if not (name.startswith(prefix) and name.endswith(".so")):
+                      continue
+                  filename = Path(name).name
+                  data = archive.read(name)
+                  output = target / filename
+                  if output.exists():
+                      old_hash = hashlib.sha256(output.read_bytes()).hexdigest()
+                      new_hash = hashlib.sha256(data).hexdigest()
+                      if old_hash != new_hash:
+                          raise SystemExit("Native library collision: " + filename)
+                  else:
+                      output.write_bytes(data)
+                  found.add(filename)
+          missing = required - found
+          if missing:
+              raise SystemExit("Missing MPV JNI libraries: " + ", ".join(sorted(missing)))
+          print("Extracted native MPV stack:", ", ".join(sorted(found)))
+          PY
+
+      - name: Integrate Ibrahim UI, sources and MPV player
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ibrahim-one/tools/patch_cinera.py "$RUNNER_TEMP/cineratv" "$GITHUB_WORKSPACE/ibrahim-one"
+          cd "$RUNNER_TEMP/cineratv"
+          chmod +x ./gradlew
+
+      - name: Build debug APK
+        shell: bash
+        working-directory: ${{ runner.temp }}/cineratv
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --stacktrace \
+            :app:assembleDebug \
+            -PversionName=1.0.0 \
+            -PversionCode=1
+
+      - name: Verify package, ABI, MPV libraries and signature
+        shell: bash
+        working-directory: ${{ runner.temp }}/cineratv
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | tee "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='com.ibrahim.one'" "$RUNNER_TEMP/badging.txt"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libmpv.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libplayer.so"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cp "$APK" "$GITHUB_WORKSPACE/output/Ibrahim-One-ARM64-debug.apk"
+          sha256sum "$GITHUB_WORKSPACE/output/Ibrahim-One-ARM64-debug.apk" | tee "$GITHUB_WORKSPACE/output/SHA256SUMS.txt"
+          du -h "$GITHUB_WORKSPACE/output/Ibrahim-One-ARM64-debug.apk"
+
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ibrahim-One-ARM64-debug
+          path: |
+            output/Ibrahim-One-ARM64-debug.apk
+            output/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

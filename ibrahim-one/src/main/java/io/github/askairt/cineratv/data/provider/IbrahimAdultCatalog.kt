@@ -31,6 +31,10 @@ object IbrahimAdultCatalog {
     "https://raw.githubusercontent.com/admknight/CloudstreamExtensions/refs/heads/builds/repo.json"
   private const val INDEX_URL =
     "https://raw.githubusercontent.com/admknight/CloudstreamExtensions/refs/heads/builds/plugins.json"
+  private const val SOFIE_REPO_URL =
+    "https://raw.githubusercontent.com/Sofie99/cloudstream-extensions-sofie/refs/heads/builds/repo.json"
+  private const val SOFIE_INDEX_URL =
+    "https://raw.githubusercontent.com/Sofie99/cloudstream-extensions-sofie/refs/heads/builds/plugins.json"
   private const val MAX_PACKAGE_BYTES = 10 * 1024 * 1024
   private const val PREFS_NAME = "ibrahim_one"
   private const val PATHS_KEY = "adult_plugin_paths"
@@ -229,10 +233,10 @@ object IbrahimAdultCatalog {
     InstallResult(specs.size, visibleProviders, failed)
   }
 
-  private fun isAllowed(item: JSONObject): Boolean {
+  private fun isAllowed(item: JSONObject, requireAdultPrefix: Boolean): Boolean {
     if (item.optInt("status", 0) != 1) return false
     val name = item.optString("name").trim()
-    if (!name.startsWith("[Adult]", ignoreCase = true)) return false
+    if (requireAdultPrefix && !name.startsWith("[Adult]", ignoreCase = true)) return false
     val types = item.optJSONArray("tvTypes") ?: return false
     if ((0 until types.length()).none { types.optString(it).equals("NSFW", true) }) return false
     val url = item.optString("url").trim()
@@ -291,7 +295,7 @@ object IbrahimAdultCatalog {
         return null
       }
     }
-    return target to internalName
+    return PreparedPackage(target, internalName, url)
   }
 
   private fun sha256(bytes: ByteArray): String =

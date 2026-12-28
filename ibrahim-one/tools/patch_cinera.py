@@ -70,6 +70,75 @@ if start < 0 or end < 0:
 s = s[:start] + "  // Ibrahim One starts directly in the unified source feed.\n  val resolvedStart = ROUTE_HOME\n\n" + s[end:]
 cinera_app.write_text(s, encoding="utf-8")
 
+# A tap on a video card should start playback automatically. Try the first
+# playable stream from that exact provider; use its site player when no direct
+# stream can be resolved.
+detail_screen = java / "io/github/askairt/cineratv/ui/screens/DetailScreen.kt"
+ds = detail_screen.read_text(encoding="utf-8")
+ds = replace_once(
+    ds,
+    "import io.github.askairt.cineratv.ui.viewmodel.DetailViewModel\n",
+    "import io.github.askairt.cineratv.ui.viewmodel.DetailViewModel\n"
+    "import io.github.askairt.cineratv.ui.player.IbrahimWebPlayerActivity\n",
+    "web player detail import",
+)
+ds = replace_once(
+    ds,
+    "  val isProvider = providerName != null\n",
+    "  val isProvider = providerName != null\n"
+    "  var autoPlaybackTriggered by remember(providerName, providerUrl) { mutableStateOf(false) }\n"
+    "  var autoStreamStarted by remember(providerName, providerUrl) { mutableStateOf(false) }\n",
+    "automatic provider playback state",
+)
+detail_loader = """  LaunchedEffect(mediaType, mediaId, providerName, providerUrl) {
+    if (providerName != null && providerUrl != null) {
+      viewModel.loadProvider(providerName, providerUrl)
+    } else {
+      viewModel.load(mediaType, mediaId)
+    }
+  }
+"""
+auto_play = """  LaunchedEffect(providerName, providerUrl, uiState.detail) {
+    val loaded = uiState.detail
+    if (providerName != null && providerUrl != null && loaded != null && !autoPlaybackTriggered) {
+      autoPlaybackTriggered = true
+      val firstEpisode = loaded.episodes.firstOrNull()
+      if (firstEpisode != null) {
+        viewModel.openStreamPickerForEpisode(firstEpisode)
+      } else {
+        viewModel.openStreamPickerForMovie()
+      }
+    }
+  }
+
+  LaunchedEffect(providerName, providerUrl, uiState.streamQuery) {
+    if (providerName == null || providerUrl == null || !autoPlaybackTriggered || autoStreamStarted) {
+      return@LaunchedEffect
+    }
+    val query = uiState.streamQuery
+    val stream = query.streams.firstOrNull {
+      it.kind == StreamKind.DIRECT_HTTP || it.kind == StreamKind.MAGNET_OR_TORRENT
+    }
+    if (stream != null) {
+      autoStreamStarted = true
+      val request = viewModel.buildPlaybackRequest(stream)
+      if (request != null) {
+        viewModel.dismissStreamPicker()
+        onStartPlayback(request)
+      }
+    } else if (query.finished) {
+      autoStreamStarted = true
+      val title = uiState.detail?.title.orEmpty()
+      context.startActivity(Intent(context, IbrahimWebPlayerActivity::class.java).apply {
+        putExtra(IbrahimWebPlayerActivity.EXTRA_URL, providerUrl)
+        putExtra(IbrahimWebPlayerActivity.EXTRA_TITLE, title)
+      })
+    }
+  }
+"""
+ds = replace_once(ds, detail_loader, detail_loader + auto_play, "automatic first playable stream")
+detail_screen.write_text(ds, encoding="utf-8")
+
 # Present the Ibrahim identity and register the native/browser activities.
 strings = app / "src/main/res/values/strings.xml"
 ss = strings.read_text(encoding="utf-8")

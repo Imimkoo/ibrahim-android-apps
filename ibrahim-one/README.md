@@ -18,3 +18,5 @@ No single player can play every website. DRM, logins, anti-bot systems, closed J
 The upstream index contained 543 total plugin entries; 69 were tagged [Adult] and NSFW, and 66 passed the basic URL/hash/metadata checks performed for this branch. This is not a claim that 66 sites have been playback-tested. Each source needs independent search and playback tests.
 
 Third-party code and native libraries keep their respective upstream licenses and notices. mpv-android is MIT-licensed; libmpv is GPL-2.0-or-later.
+
+The reproducible ARM64 workflow is `.github/workflows/build-ibrahim-one-independent.yml`. It builds from pinned upstream source revisions and publishes a temporary installable APK artifact only after package, ABI, native-library, and signature checks pass.

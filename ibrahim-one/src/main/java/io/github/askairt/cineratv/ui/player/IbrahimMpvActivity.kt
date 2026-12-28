@@ -15,8 +15,8 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import is.xyz.mpv.BaseMPVView
-import is.xyz.mpv.MPVLib
+import `is`.xyz.mpv.BaseMPVView
+import `is`.xyz.mpv.MPVLib
 import org.json.JSONObject
 import java.util.Locale
 

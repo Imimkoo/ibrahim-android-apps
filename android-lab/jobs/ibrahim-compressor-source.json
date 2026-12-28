@@ -15,5 +15,6 @@
   "rebuild_after_sdk_package_fix": 1,
   "rebrand_script": "android-lab/scripts/ibrahim-compressor-rebrand.py",
   "rebuild_after_rebrand_script": 1,
-  "security_audit_revision": 3
+  "security_audit_revision": 3,
+  "emulator_tcg_fix": 1
 }

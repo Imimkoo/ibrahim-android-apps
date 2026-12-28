@@ -100,7 +100,13 @@ detail_loader = """  LaunchedEffect(mediaType, mediaId, providerName, providerUr
 """
 auto_play = """  LaunchedEffect(providerName, providerUrl, uiState.detail) {
     val loaded = uiState.detail
-    if (providerName != null && providerUrl != null && loaded != null && !autoPlaybackTriggered) {
+    if (
+      providerName != null &&
+      providerUrl != null &&
+      loaded?.providerName == providerName &&
+      loaded.providerUrl == providerUrl &&
+      !autoPlaybackTriggered
+    ) {
       autoPlaybackTriggered = true
       val firstEpisode = loaded.episodes.firstOrNull()
       if (firstEpisode != null) {

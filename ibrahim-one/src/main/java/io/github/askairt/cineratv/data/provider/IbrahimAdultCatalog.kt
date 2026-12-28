@@ -68,10 +68,12 @@ object IbrahimAdultCatalog {
       .sortedBy { if (it.name == currentProvider) 0 else 1 }
       .take(80)
 
+    val searchLimit = Semaphore(8)
     val results = coroutineScope {
       providers.map { api ->
         async(Dispatchers.IO) {
-          withTimeoutOrNull(9_000L) {
+          searchLimit.withPermit {
+            withTimeoutOrNull(9_000L) {
             runCatching { api.search(query, 1)?.items.orEmpty() }
               .getOrDefault(emptyList())
               .mapNotNull { item ->
@@ -87,7 +89,8 @@ object IbrahimAdultCatalog {
                   )
                 }
               }
-          }.orEmpty()
+            }.orEmpty()
+          }
         }
       }.awaitAll().flatten()
     }

@@ -1,0 +1,350 @@
+name: Android Lab - Build, install and smoke test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android-lab/jobs/*.json"
+  workflow_dispatch:
+    inputs:
+      job_config:
+        description: "Path to a job JSON file under android-lab/jobs/"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  android-lab:
+    name: Build and test Android app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Check out the lab workspace
+        uses: actions/checkout@v4
+
+      - name: Resolve and validate job configuration
+        id: config
+        shell: bash
+        env:
+          CONFIG_INPUT: ${{ inputs.job_config || '' }}
+          EVENT_BEFORE: ${{ github.event.before || '' }}
+        run: |
+          set -euo pipefail
+          CONFIG_PATH="$CONFIG_INPUT"
+
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            CONFIG_PATH=""
+            if [[ -n "$EVENT_BEFORE" && ! "$EVENT_BEFORE" =~ ^0+$ ]]; then
+              CONFIG_PATH="$(git diff --name-only "$EVENT_BEFORE" "$GITHUB_SHA" -- android-lab/jobs/ | grep -E '^android-lab/jobs/[A-Za-z0-9._-]+\.json$' | head -n 1 || true)"
+            fi
+            if [[ -z "$CONFIG_PATH" ]]; then
+              CONFIG_PATH="$(git show --pretty="" --name-only "$GITHUB_SHA" | grep -E '^android-lab/jobs/[A-Za-z0-9._-]+\.json$' | head -n 1 || true)"
+            fi
+          fi
+
+          case "$CONFIG_PATH" in
+            android-lab/jobs/*.json) ;;
+            *) echo "Job config must be a JSON file inside android-lab/jobs/."; exit 1 ;;
+          esac
+          test -s "$CONFIG_PATH"
+
+          python3 - "$CONFIG_PATH" "$GITHUB_OUTPUT" <<'PY'
+          import json, re, sys
+          from pathlib import PurePosixPath
+
+          config_path, output_path = sys.argv[1:3]
+          with open(config_path, encoding="utf-8") as handle:
+              data = json.load(handle)
+
+          def string(name, default=""):
+              value = data.get(name, default)
+              if not isinstance(value, str) or "\n" in value or "\r" in value:
+                  raise SystemExit(f"{name} must be a single-line string")
+              return value.strip()
+
+          job_id = string("job_id")
+          app_name = string("app_name")
+          apk_url = string("apk_url")
+          source_repo = string("source_repo")
+          source_ref = string("source_ref", "main") or "main"
+          project_dir = string("project_dir", ".") or "."
+          gradle_task = string("gradle_task", "assembleDebug") or "assembleDebug"
+          gradle_version = string("gradle_version", "8.9") or "8.9"
+          apk_path = string("apk_path")
+          package_name = string("package_name")
+          api_level = str(data.get("api_level", 35))
+          emulator_arch = string("emulator_arch", "x86_64") or "x86_64"
+          publish_release = data.get("publish_release", True)
+
+          if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,48}", job_id):
+              raise SystemExit("job_id must use lowercase letters, digits and hyphens (2-49 chars)")
+          if not app_name or len(app_name) > 80:
+              raise SystemExit("app_name is required and must be at most 80 characters")
+          if apk_url and not apk_url.startswith("https://"):
+              raise SystemExit("apk_url must be a direct HTTPS download URL")
+          if apk_url and source_repo:
+              raise SystemExit("Use apk_url or source_repo/project_dir, not both")
+          if source_repo and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", source_repo):
+              raise SystemExit("source_repo must be a public GitHub repository in owner/repo format")
+          if not re.fullmatch(r"[A-Za-z0-9._/-]+", source_ref) or ".." in PurePosixPath(source_ref).parts:
+              raise SystemExit("source_ref contains invalid characters")
+          for name, value in (("project_dir", project_dir), ("apk_path", apk_path)):
+              if value:
+                  path = PurePosixPath(value)
+                  if path.is_absolute() or ".." in path.parts:
+                      raise SystemExit(f"{name} must be a safe relative path")
+          if not re.fullmatch(r"[:A-Za-z0-9_-]+", gradle_task):
+              raise SystemExit("gradle_task contains unsupported characters")
+          if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", gradle_version):
+              raise SystemExit("gradle_version must be numeric, such as 8.9 or 9.3.1")
+          if package_name and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", package_name):
+              raise SystemExit("package_name is not a valid Android application ID")
+          try:
+              api = int(api_level)
+          except ValueError:
+              raise SystemExit("api_level must be an integer")
+          if api < 29 or api > 36:
+              raise SystemExit("api_level must be between 29 and 36")
+          if emulator_arch not in ("x86_64", "arm64-v8a"):
+              raise SystemExit("emulator_arch must be x86_64 or arm64-v8a")
+          if not isinstance(publish_release, bool):
+              raise SystemExit("publish_release must be true or false")
+
+          outputs = {
+              "config_path": config_path,
+              "job_id": job_id,
+              "app_name": app_name,
+              "apk_url": apk_url,
+              "source_repo": source_repo,
+              "source_ref": source_ref,
+              "project_dir": project_dir,
+              "gradle_task": gradle_task,
+              "gradle_version": gradle_version,
+              "apk_path": apk_path,
+              "package_name": package_name,
+              "api_level": str(api),
+              "emulator_arch": emulator_arch,
+              "publish_release": str(publish_release).lower(),
+          }
+          with open(output_path, "a", encoding="utf-8") as output:
+              for key, value in outputs.items():
+                  output.write(f"{key}={value}\n")
+          print(f"Validated job {job_id}: {app_name}")
+          PY
+
+      - name: Check out public upstream source
+        if: steps.config.outputs.apk_url == '' && steps.config.outputs.source_repo != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.config.outputs.source_repo }}
+          ref: ${{ steps.config.outputs.source_ref }}
+          path: app-source
+          persist-credentials: false
+
+      - name: Set up Java 17
+        if: steps.config.outputs.apk_url == ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        if: steps.config.outputs.apk_url == ''
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.config.outputs.gradle_version }}
+
+      - name: Install Android SDK and emulator image
+        shell: bash
+        env:
+          API_LEVEL: ${{ steps.config.outputs.api_level }}
+          EMULATOR_ARCH: ${{ steps.config.outputs.emulator_arch }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-$API_LEVEL" \
+            "build-tools;36.0.0" \
+            "emulator" \
+            "system-images;android-$API_LEVEL;google_apis;$EMULATOR_ARCH"
+
+      - name: Build or download the APK and verify its package
+        id: apk
+        shell: bash
+        env:
+          APK_URL: ${{ steps.config.outputs.apk_url }}
+          SOURCE_REPO: ${{ steps.config.outputs.source_repo }}
+          PROJECT_DIR: ${{ steps.config.outputs.project_dir }}
+          GRADLE_TASK: ${{ steps.config.outputs.gradle_task }}
+          APK_RELATIVE_PATH: ${{ steps.config.outputs.apk_path }}
+          CONFIG_PACKAGE: ${{ steps.config.outputs.package_name }}
+          JOB_ID: ${{ steps.config.outputs.job_id }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/android-lab"
+          mkdir -p "$OUT_DIR"
+
+          if [[ -n "$APK_URL" ]]; then
+            echo "Downloading the requested APK..."
+            curl --fail --location --retry 4 --retry-delay 2 --connect-timeout 20 --max-time 600 \
+              "$APK_URL" -o "$OUT_DIR/app.apk"
+          else
+            SOURCE_ROOT="$GITHUB_WORKSPACE"
+            if [[ -n "$SOURCE_REPO" ]]; then
+              SOURCE_ROOT="$GITHUB_WORKSPACE/app-source"
+            fi
+            PROJECT_ROOT="$SOURCE_ROOT/$PROJECT_DIR"
+            test -d "$PROJECT_ROOT"
+            cd "$PROJECT_ROOT"
+            if [[ -f ./gradlew ]]; then
+              chmod +x ./gradlew
+              ./gradlew --no-daemon --stacktrace "$GRADLE_TASK"
+            else
+              gradle --no-daemon --stacktrace "$GRADLE_TASK"
+            fi
+
+            if [[ -n "$APK_RELATIVE_PATH" ]]; then
+              SOURCE_APK="$PROJECT_ROOT/$APK_RELATIVE_PATH"
+            else
+              SOURCE_APK="$(find "$PROJECT_ROOT" -type f -path '*/build/outputs/apk/*/*.apk' ! -path '*androidTest*' ! -name '*unaligned*' | sort -V | tail -n 1)"
+            fi
+            test -s "$SOURCE_APK"
+            cp "$SOURCE_APK" "$OUT_DIR/app.apk"
+          fi
+
+          test -s "$OUT_DIR/app.apk"
+          unzip -t "$OUT_DIR/app.apk" >/dev/null
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" verify --verbose "$OUT_DIR/app.apk"
+          BADGING="$("$AAPT" dump badging "$OUT_DIR/app.apk")"
+          APK_PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          MAIN_ACTIVITY="$(printf '%s\n' "$BADGING" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          ABI_INFO="$(printf '%s\n' "$BADGING" | sed -n "s/^native-code: //p" | head -n 1)"
+          test -n "$APK_PACKAGE"
+          if [[ -n "$CONFIG_PACKAGE" && "$CONFIG_PACKAGE" != "$APK_PACKAGE" ]]; then
+            echo "Configured package_name $CONFIG_PACKAGE does not match the APK package $APK_PACKAGE"
+            exit 1
+          fi
+          sha256sum "$OUT_DIR/app.apk" | tee "$OUT_DIR/SHA256SUMS.txt"
+          {
+            echo "APP_NAME=${{ steps.config.outputs.app_name }}"
+            echo "LAB_JOB_ID=$JOB_ID"
+            echo "APK_PATH=$OUT_DIR/app.apk"
+            echo "PACKAGE_NAME=$APK_PACKAGE"
+            echo "MAIN_ACTIVITY=$MAIN_ACTIVITY"
+            echo "NATIVE_ABIS=$ABI_INFO"
+            echo "REPORT_DIR=$OUT_DIR/report"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$OUT_DIR/report"
+          {
+            echo "App: ${{ steps.config.outputs.app_name }}"
+            echo "Package: $APK_PACKAGE"
+            echo "Launcher activity: ${MAIN_ACTIVITY:-not declared}"
+            echo "Native ABIs: ${ABI_INFO:-Java-only / not declared}"
+            echo "API level: ${{ steps.config.outputs.api_level }}"
+            echo "Emulator architecture: ${{ steps.config.outputs.emulator_arch }}"
+          } | tee "$OUT_DIR/report/apk-metadata.txt"
+
+      - name: Run install, launch and crash smoke test on Android emulator
+        id: emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_TCG: "yes"
+        with:
+          api-level: ${{ steps.config.outputs.api_level }}
+          target: google_apis
+          arch: ${{ steps.config.outputs.emulator_arch }}
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          disk-size: 4G
+          sdcard-path-or-size: 512M
+          emulator-boot-timeout: 360
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            set -euo pipefail
+            mkdir -p "$REPORT_DIR"
+            collect_diagnostics() {
+              adb exec-out screencap -p > "$REPORT_DIR/screenshot.png" 2>/dev/null || true
+              adb logcat -d -v threadtime > "$REPORT_DIR/logcat.txt" 2>/dev/null || true
+              adb shell dumpsys activity activities > "$REPORT_DIR/activities.txt" 2>/dev/null || true
+              adb shell getprop > "$REPORT_DIR/device-properties.txt" 2>/dev/null || true
+            }
+            trap collect_diagnostics EXIT
+
+            adb wait-for-device
+            adb shell settings put global window_animation_scale 0 || true
+            adb shell settings put global transition_animation_scale 0 || true
+            adb shell settings put global animator_duration_scale 0 || true
+            adb logcat -c
+            adb install -r "$APK_PATH" | tee "$REPORT_DIR/install.txt"
+
+            if [[ -n "$MAIN_ACTIVITY" ]]; then
+              adb shell am start -W -n "$PACKAGE_NAME/$MAIN_ACTIVITY" | tee "$REPORT_DIR/launch.txt"
+            else
+              adb shell monkey -p "$PACKAGE_NAME" 1 | tee "$REPORT_DIR/launch.txt"
+            fi
+
+            sleep 15
+            adb shell pm path "$PACKAGE_NAME" > "$REPORT_DIR/installed-package.txt"
+            adb shell pidof "$PACKAGE_NAME" > "$REPORT_DIR/app-pid.txt" || true
+            adb shell dumpsys activity activities > "$REPORT_DIR/activities.txt" || true
+            adb logcat -d -v threadtime > "$REPORT_DIR/logcat.txt"
+
+            CRASH_CONTEXT="$(grep -E -A 12 -B 4 'FATAL EXCEPTION|Fatal signal|ANR in' "$REPORT_DIR/logcat.txt" || true)"
+            if printf '%s\n' "$CRASH_CONTEXT" | grep -Fq "$PACKAGE_NAME"; then
+              echo "Detected a crash or ANR associated with $PACKAGE_NAME."
+              exit 1
+            fi
+
+            if [[ ! -s "$REPORT_DIR/app-pid.txt" ]]; then
+              echo "The package installed, but its process did not remain alive after launch."
+              exit 1
+            fi
+
+            echo "PASS: APK installed, launcher started, process stayed alive, and no package-associated fatal crash/ANR was detected."
+
+      - name: Upload APK and emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lab-${{ steps.config.outputs.job_id }}-${{ github.run_number }}
+          path: ${{ runner.temp }}/android-lab/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish tested APK as a GitHub prerelease
+        if: success() && steps.emulator.outcome == 'success' && steps.config.outputs.publish_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_ID: ${{ steps.config.outputs.job_id }}
+          APP_NAME: ${{ steps.config.outputs.app_name }}
+          APK_PATH: ${{ env.APK_PATH }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="android-lab-$JOB_ID-run-$GITHUB_RUN_NUMBER"
+          cd "$RUNNER_TEMP/android-lab"
+          zip -qr "Android-Lab-Test-Report.zip" report
+          gh release create "$TAG" \
+            "$APK_PATH#${APP_NAME}.apk" \
+            "$RUNNER_TEMP/android-lab/SHA256SUMS.txt" \
+            "$RUNNER_TEMP/android-lab/Android-Lab-Test-Report.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$APP_NAME — Android Lab test build #$GITHUB_RUN_NUMBER" \
+            --notes "Install/launch smoke test passed on the configured Android emulator. This confirms startup and crash smoke coverage only; it is not a complete functional or device-compatibility certification." \
+            --prerelease

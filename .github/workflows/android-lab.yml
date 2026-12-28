@@ -123,6 +123,8 @@ jobs:
               raise SystemExit("compile_sdk must be an integer")
           if compile < api or compile > 37:
               raise SystemExit("compile_sdk must be >= api_level and <= 37")
+          compile_platform = "android-37.0" if compile == 37 else f"android-{compile}"
+          build_tools_version = "37.0.0" if compile == 37 else "36.0.0"
           if emulator_arch not in ("x86_64", "arm64-v8a"):
               raise SystemExit("emulator_arch must be x86_64 or arm64-v8a")
           if not isinstance(publish_release, bool):
@@ -145,6 +147,8 @@ jobs:
               "package_name": package_name,
               "api_level": str(api),
               "compile_sdk": str(compile),
+              "compile_platform": compile_platform,
+              "build_tools_version": build_tools_version,
               "emulator_arch": emulator_arch,
               "publish_release": str(publish_release).lower(),
           }
@@ -181,6 +185,8 @@ jobs:
         env:
           API_LEVEL: ${{ steps.config.outputs.api_level }}
           COMPILE_SDK: ${{ steps.config.outputs.compile_sdk }}
+          COMPILE_PLATFORM: ${{ steps.config.outputs.compile_platform }}
+          BUILD_TOOLS_VERSION: ${{ steps.config.outputs.build_tools_version }}
           EMULATOR_ARCH: ${{ steps.config.outputs.emulator_arch }}
         run: |
           set -euo pipefail
@@ -191,13 +197,14 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
-          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION" >> "$GITHUB_PATH"
+          echo "ANDROID_BUILD_TOOLS_VERSION=$BUILD_TOOLS_VERSION" >> "$GITHUB_ENV"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
             "platforms;android-$API_LEVEL" \
-            "platforms;android-$COMPILE_SDK" \
-            "build-tools;36.0.0" \
+            "platforms;$COMPILE_PLATFORM" \
+            "build-tools;$BUILD_TOOLS_VERSION" \
             "emulator" \
             "system-images;android-$API_LEVEL;google_apis;$EMULATOR_ARCH"
 
@@ -215,6 +222,7 @@ jobs:
           AUDIT_SCRIPT: ${{ steps.config.outputs.audit_script }}
           CONFIG_PACKAGE: ${{ steps.config.outputs.package_name }}
           JOB_ID: ${{ steps.config.outputs.job_id }}
+          BUILD_TOOLS_VERSION: ${{ steps.config.outputs.build_tools_version }}
         run: |
           set -euo pipefail
           OUT_DIR="$RUNNER_TEMP/android-lab"
@@ -256,8 +264,8 @@ jobs:
 
           test -s "$OUT_DIR/app.apk"
           unzip -t "$OUT_DIR/app.apk" >/dev/null
-          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner"
           "$APKSIGNER" verify --verbose "$OUT_DIR/app.apk"
           BADGING="$("$AAPT" dump badging "$OUT_DIR/app.apk")"
           APK_PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
@@ -286,7 +294,8 @@ jobs:
             echo "Launcher activity: ${MAIN_ACTIVITY:-not declared}"
             echo "Native ABIs: ${ABI_INFO:-Java-only / not declared}"
             echo "API level: ${{ steps.config.outputs.api_level }}"
-            echo "Compile SDK: ${{ steps.config.outputs.compile_sdk }}"
+            echo "Compile SDK: ${{ steps.config.outputs.compile_sdk }} (${{ steps.config.outputs.compile_platform }})"
+            echo "Build tools: ${{ steps.config.outputs.build_tools_version }}"
             echo "Emulator architecture: ${{ steps.config.outputs.emulator_arch }}"
             echo "Upstream repository: ${{ steps.config.outputs.source_repo }}"
             echo "Upstream ref: ${{ steps.config.outputs.source_ref }}"

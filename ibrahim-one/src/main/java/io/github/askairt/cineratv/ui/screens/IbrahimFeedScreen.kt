@@ -41,7 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.github.askairt.cineratv.data.provider.IbrahimAdultCatalog
-import io.github.askairt.cineratv.data.provider.CloudStreamResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -192,7 +191,7 @@ fun IbrahimFeedScreen(
 }
 
 private suspend fun loadUnifiedFeed(query: String): List<IbrahimFeedVideo> = withContext(Dispatchers.IO) {
-  val providers = CloudStreamResolver.enabledProviders()
+  val providers = IbrahimAdultCatalog.enabledAdultProviders()
   if (providers.isEmpty()) return@withContext emptyList()
 
   coroutineScope {

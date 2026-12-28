@@ -73,6 +73,8 @@ jobs:
           gradle_task = string("gradle_task", "assembleDebug") or "assembleDebug"
           gradle_version = string("gradle_version", "8.9") or "8.9"
           apk_path = string("apk_path")
+          patch_file = string("patch_file")
+          test_script = string("test_script")
           package_name = string("package_name")
           api_level = str(data.get("api_level", 35))
           emulator_arch = string("emulator_arch", "x86_64") or "x86_64"
@@ -90,11 +92,15 @@ jobs:
               raise SystemExit("source_repo must be a public GitHub repository in owner/repo format")
           if not re.fullmatch(r"[A-Za-z0-9._/-]+", source_ref) or ".." in PurePosixPath(source_ref).parts:
               raise SystemExit("source_ref contains invalid characters")
-          for name, value in (("project_dir", project_dir), ("apk_path", apk_path)):
+          for name, value in (("project_dir", project_dir), ("apk_path", apk_path), ("patch_file", patch_file), ("test_script", test_script)):
               if value:
                   path = PurePosixPath(value)
                   if path.is_absolute() or ".." in path.parts:
                       raise SystemExit(f"{name} must be a safe relative path")
+          if patch_file and not patch_file.startswith("android-lab/patches/"):
+              raise SystemExit("patch_file must be stored under android-lab/patches/")
+          if test_script and not test_script.startswith("android-lab/tests/"):
+              raise SystemExit("test_script must be stored under android-lab/tests/")
           if not re.fullmatch(r"[:A-Za-z0-9_-]+", gradle_task):
               raise SystemExit("gradle_task contains unsupported characters")
           if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", gradle_version):
@@ -123,6 +129,8 @@ jobs:
               "gradle_task": gradle_task,
               "gradle_version": gradle_version,
               "apk_path": apk_path,
+              "patch_file": patch_file,
+              "test_script": test_script,
               "package_name": package_name,
               "api_level": str(api),
               "emulator_arch": emulator_arch,
@@ -188,6 +196,8 @@ jobs:
           PROJECT_DIR: ${{ steps.config.outputs.project_dir }}
           GRADLE_TASK: ${{ steps.config.outputs.gradle_task }}
           APK_RELATIVE_PATH: ${{ steps.config.outputs.apk_path }}
+          PATCH_FILE: ${{ steps.config.outputs.patch_file }}
+          TEST_SCRIPT: ${{ steps.config.outputs.test_script }}
           CONFIG_PACKAGE: ${{ steps.config.outputs.package_name }}
           JOB_ID: ${{ steps.config.outputs.job_id }}
         run: |
@@ -207,6 +217,12 @@ jobs:
             PROJECT_ROOT="$SOURCE_ROOT/$PROJECT_DIR"
             test -d "$PROJECT_ROOT"
             cd "$PROJECT_ROOT"
+            if [[ -n "$PATCH_FILE" ]]; then
+              PATCH_ABS="$GITHUB_WORKSPACE/$PATCH_FILE"
+              test -s "$PATCH_ABS"
+              git apply --check "$PATCH_ABS"
+              git apply "$PATCH_ABS"
+            fi
             if [[ -f ./gradlew ]]; then
               chmod +x ./gradlew
               ./gradlew --no-daemon --stacktrace "$GRADLE_TASK"
@@ -245,6 +261,7 @@ jobs:
             echo "PACKAGE_NAME=$APK_PACKAGE"
             echo "MAIN_ACTIVITY=$MAIN_ACTIVITY"
             echo "NATIVE_ABIS=$ABI_INFO"
+            echo "TEST_SCRIPT=$TEST_SCRIPT"
             echo "REPORT_DIR=$OUT_DIR/report"
           } >> "$GITHUB_ENV"
           mkdir -p "$OUT_DIR/report"
@@ -314,6 +331,10 @@ jobs:
             if [[ ! -s "$REPORT_DIR/app-pid.txt" ]]; then
               echo "The package installed, but its process did not remain alive after launch."
               exit 1
+            fi
+
+            if [[ -n "$TEST_SCRIPT" ]]; then
+              bash "$GITHUB_WORKSPACE/$TEST_SCRIPT"
             fi
 
             echo "PASS: APK installed, launcher started, process stayed alive, and no package-associated fatal crash/ANR was detected."

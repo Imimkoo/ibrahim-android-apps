@@ -1,0 +1,16 @@
+{
+  "job_id": "ibrahim-compressor-source",
+  "app_name": "Ibrahim Compressor",
+  "source_repo": "JoshAtticus/CompressorEdge",
+  "source_ref": "3e7268068c06abcfd8b9a9987c76bb52e6ef48e5",
+  "project_dir": ".",
+  "gradle_task": "assembleDebug",
+  "gradle_version": "9.7.1",
+  "patch_file": "android-lab/patches/ibrahim-compressor-rebrand.patch",
+  "audit_script": "android-lab/audits/ibrahim-compressor-security-audit.sh",
+  "package_name": "com.ibrahim.compressor",
+  "api_level": 34,
+  "compile_sdk": 37,
+  "emulator_arch": "x86_64",
+  "publish_release": true
+}

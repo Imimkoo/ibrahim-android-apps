@@ -1,0 +1,305 @@
+name: Android Lab - Rename APK display label
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android-lab/modded-apk-jobs/*.json"
+  workflow_dispatch:
+    inputs:
+      job_config:
+        description: "Job JSON under android-lab/modded-apk-jobs/"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  rename-apk:
+    name: Download, rename and rebuild APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out the lab workspace
+        uses: actions/checkout@v4
+
+      - name: Resolve job configuration
+        id: config
+        shell: bash
+        env:
+          CONFIG_INPUT: ${{ inputs.job_config || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            CONFIG_PATH="android-lab/modded-apk-jobs/video-compressor.json"
+          else
+            CONFIG_PATH="$CONFIG_INPUT"
+          fi
+          case "$CONFIG_PATH" in
+            android-lab/modded-apk-jobs/*.json) ;;
+            *) echo "Job config must be under android-lab/modded-apk-jobs/"; exit 1 ;;
+          esac
+          test -s "$CONFIG_PATH"
+          python3 - "$CONFIG_PATH" "$GITHUB_OUTPUT" <<'PY'
+          import json, re, sys
+          path, output = sys.argv[1:3]
+          with open(path, encoding="utf-8") as f:
+              d = json.load(f)
+          for k in ["job_id", "app_name", "apk_url", "package_name", "expected_sha256"]:
+              if not isinstance(d.get(k), str) or not d[k].strip():
+                  raise SystemExit(f"Missing string field: {k}")
+          if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,48}", d["job_id"]):
+              raise SystemExit("Invalid job_id")
+          if not d["apk_url"].startswith("https://"):
+              raise SystemExit("apk_url must use HTTPS")
+          if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", d["package_name"]):
+              raise SystemExit("Invalid package_name")
+          if not re.fullmatch(r"[0-9a-fA-F]{64}", d["expected_sha256"]):
+              raise SystemExit("expected_sha256 must be 64 hexadecimal characters")
+          if len(d["app_name"]) > 80:
+              raise SystemExit("app_name must be at most 80 characters")
+          values = {
+              "config_path": path,
+              "job_id": d["job_id"],
+              "app_name": d["app_name"],
+              "apk_url": d["apk_url"],
+              "package_name": d["package_name"],
+              "expected_sha256": d["expected_sha256"].lower(),
+              "version_label": d.get("version_label", "21.8.0"),
+              "source_title": d.get("source_title", "Video Compressor MOD"),
+              "source_page": d.get("source_page", ""),
+              "source_scan": d.get("source_scan", ""),
+          }
+          with open(output, "a", encoding="utf-8") as f:
+              for k, v in values.items():
+                  if "\n" in str(v) or "\r" in str(v):
+                      raise SystemExit(f"Invalid newline in {k}")
+                  f.write(f"{k}={v}\n")
+          print(f"Validated {values['job_id']} -> {values['app_name']}")
+          PY
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android build tools
+        uses: android-actions/setup-android@v3
+
+      - name: Download source APK and verify published checksum
+        id: download
+        shell: bash
+        env:
+          APK_URL: ${{ steps.config.outputs.apk_url }}
+          EXPECTED_SHA256: ${{ steps.config.outputs.expected_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ibrahim-apk-lab/out"
+          SOURCE_APK="$RUNNER_TEMP/ibrahim-apk-lab/source.apk"
+          curl --fail --location --retry 4 --retry-delay 2 \
+            --connect-timeout 25 --max-time 900 \
+            -A "Mozilla/5.0 (compatible; IbrahimAndroidLab/1.0)" \
+            "$APK_URL" -o "$SOURCE_APK"
+          test -s "$SOURCE_APK"
+          SIZE="$(stat -c%s "$SOURCE_APK")"
+          if (( SIZE < 1000000 || SIZE > 300000000 )); then
+            echo "Downloaded file has an implausible APK size: $SIZE bytes"
+            exit 1
+          fi
+          unzip -t "$SOURCE_APK" >/dev/null
+          ACTUAL_SHA256="$(sha256sum "$SOURCE_APK" | awk '{print $1}')"
+          echo "$ACTUAL_SHA256  source.apk" > "$RUNNER_TEMP/ibrahim-apk-lab/out/source-SHA256SUMS.txt"
+          if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
+            echo "Source APK checksum mismatch."
+            echo "Expected: $EXPECTED_SHA256"
+            echo "Actual:   $ACTUAL_SHA256"
+            exit 1
+          fi
+          echo "source_apk=$SOURCE_APK" >> "$GITHUB_OUTPUT"
+          echo "source_size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "Verified source APK SHA-256: $ACTUAL_SHA256"
+
+      - name: Decode APK and change only visible app labels
+        id: rename
+        shell: bash
+        env:
+          SOURCE_APK: ${{ steps.download.outputs.source_apk }}
+          APP_NAME: ${{ steps.config.outputs.app_name }}
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/ibrahim-apk-lab"
+          OUT="$WORK/out"
+          APKTOOL="$WORK/apktool_3.0.3.jar"
+          APKTOOL_URL="https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar"
+          APKTOOL_SHA256="dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423"
+          curl --fail --location --retry 3 "$APKTOOL_URL" -o "$APKTOOL"
+          echo "$APKTOOL_SHA256  $APKTOOL" | sha256sum --check -
+          java -jar "$APKTOOL" --version
+          java -jar "$APKTOOL" d --force --no-src "$SOURCE_APK" -o "$WORK/decoded"
+
+          python3 - "$WORK/decoded/AndroidManifest.xml" "$APP_NAME" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          manifest, new_label = sys.argv[1:3]
+          android = "{http://schemas.android.com/apk/res/android}"
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("AndroidManifest.xml has no application element")
+          old_app_label = app.get(android + "label", "(not set)")
+          app.set(android + "label", new_label)
+          launcher_components = 0
+          for element in list(app):
+              if element.tag not in ("activity", "activity-alias"):
+                  continue
+              for intent in element.findall("intent-filter"):
+                  actions = {x.get(android + "name") for x in intent.findall("action")}
+                  categories = {x.get(android + "name") for x in intent.findall("category")}
+                  if "android.intent.action.MAIN" in actions and "android.intent.category.LAUNCHER" in categories:
+                      element.set(android + "label", new_label)
+                      launcher_components += 1
+                      break
+          if launcher_components == 0:
+              raise SystemExit("Could not find a MAIN/LAUNCHER component to rename")
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print(f"Application label: {old_app_label!r} -> {new_label!r}")
+          print(f"Launcher components renamed: {launcher_components}")
+          PY
+
+          java -jar "$APKTOOL" b "$WORK/decoded" -o "$WORK/unsigned.apk"
+          test -s "$WORK/unsigned.apk"
+          echo "unsigned_apk=$WORK/unsigned.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Align, sign and verify renamed APK
+        id: sign
+        shell: bash
+        env:
+          SOURCE_APK: ${{ steps.download.outputs.source_apk }}
+          UNSIGNED_APK: ${{ steps.rename.outputs.unsigned_apk }}
+          APP_NAME: ${{ steps.config.outputs.app_name }}
+          PACKAGE_EXPECTED: ${{ steps.config.outputs.package_name }}
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/ibrahim-apk-lab"
+          OUT="$WORK/out"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$SDK" ]]; then echo "Android SDK not configured"; exit 1; fi
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "build-tools;36.0.0"
+          BT="$SDK/build-tools/36.0.0"
+          "$BT/zipalign" -f -p 4 "$UNSIGNED_APK" "$WORK/aligned.apk"
+
+          keytool -genkeypair -noprompt \
+            -keystore "$WORK/lab-signing.jks" \
+            -storepass "temporary-lab-key" -keypass "temporary-lab-key" \
+            -alias ibrahim-lab -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Ibrahim Android Lab, OU=Temporary Build, O=Ibrahim"
+          "$BT/apksigner" sign \
+            --ks "$WORK/lab-signing.jks" \
+            --ks-key-alias ibrahim-lab \
+            --ks-pass pass:temporary-lab-key \
+            --key-pass pass:temporary-lab-key \
+            --out "$OUT/Ibrahim-Compressor.apk" \
+            "$WORK/aligned.apk"
+          "$BT/apksigner" verify --verbose --print-certs "$OUT/Ibrahim-Compressor.apk" \
+            | tee "$OUT/signature-verification.txt"
+
+          SOURCE_BADGING="$("$BT/aapt" dump badging "$SOURCE_APK")"
+          FINAL_BADGING="$("$BT/aapt" dump badging "$OUT/Ibrahim-Compressor.apk")"
+          SOURCE_PACKAGE="$(printf '%s\n' "$SOURCE_BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          FINAL_PACKAGE="$(printf '%s\n' "$FINAL_BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          SOURCE_VERSION="$(printf '%s\n' "$SOURCE_BADGING" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)"
+          FINAL_VERSION="$(printf '%s\n' "$FINAL_BADGING" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)"
+          if [[ "$SOURCE_PACKAGE" != "$PACKAGE_EXPECTED" || "$FINAL_PACKAGE" != "$SOURCE_PACKAGE" ]]; then
+            echo "Package identifier changed or did not match expected package."
+            exit 1
+          fi
+          if [[ "$FINAL_VERSION" != "$SOURCE_VERSION" ]]; then
+            echo "Version code changed during the label-only modification."
+            exit 1
+          fi
+          if ! printf '%s\n' "$FINAL_BADGING" | grep -Fq "application-label:'$APP_NAME'"; then
+            echo "The rebuilt APK does not expose the requested application label."
+            printf '%s\n' "$FINAL_BADGING"
+            exit 1
+          fi
+
+          python3 - "$SOURCE_APK" "$OUT/Ibrahim-Compressor.apk" "$OUT/integrity-check.txt" <<'PY'
+          import hashlib, re, sys, zipfile
+          src, dst, report = sys.argv[1:4]
+          def digest(data): return hashlib.sha256(data).hexdigest()
+          with zipfile.ZipFile(src) as a, zipfile.ZipFile(dst) as b:
+              def members(z, pattern):
+                  return sorted(n for n in z.namelist() if re.fullmatch(pattern, n))
+              for label, pattern in (
+                  ("DEX bytecode", r"classes(?:[0-9]+)?\.dex"),
+                  ("native libraries", r"lib/[^/]+/[^/]+\.so"),
+              ):
+                  ma, mb = members(a, pattern), members(b, pattern)
+                  if ma != mb:
+                      raise SystemExit(f"{label} file set changed: {ma} != {mb}")
+                  for name in ma:
+                      if digest(a.read(name)) != digest(b.read(name)):
+                          raise SystemExit(f"{label} changed: {name}")
+              with open(report, "w", encoding="utf-8") as f:
+                  f.write("PASS: DEX bytecode files are byte-for-byte unchanged.\n")
+                  f.write("PASS: Native library files are byte-for-byte unchanged.\n")
+                  f.write("Only Android manifest display labels were intentionally edited before repackaging.\n")
+          PY
+
+          sha256sum "$OUT/Ibrahim-Compressor.apk" | tee "$OUT/SHA256SUMS.txt"
+          {
+            echo "Build result: PASS"
+            echo "App label: $APP_NAME"
+            echo "Package: $FINAL_PACKAGE"
+            echo "Version code: $FINAL_VERSION"
+            echo "Source metadata: $(printf '%s\n' "$SOURCE_BADGING" | grep -m1 '^package:')"
+            echo "Final metadata: $(printf '%s\n' "$FINAL_BADGING" | grep -m1 '^application-label:')"
+            echo "Source SHA-256: ${{ steps.config.outputs.expected_sha256 }}"
+            echo "Final SHA-256: $(sha256sum "$OUT/Ibrahim-Compressor.apk" | awk '{print $1}')"
+            echo "Signing: temporary Ibrahim Android Lab certificate; original publisher signature is not preserved."
+            echo "Execution: APK was not installed or launched in this build job."
+          } > "$OUT/build-report.txt"
+          {
+            echo "This is a personal label-only repack of the downloaded Video Compressor MOD."
+            echo "The application ID and version code were checked unchanged."
+            echo "DEX bytecode and native libraries were verified byte-for-byte unchanged."
+            echo "The APK was re-signed with a temporary lab key. It cannot update an installation signed with a different key; uninstalling an older copy may be required before installation."
+            echo "The original APK was not installed or executed."
+          } > "$OUT/release-notes.txt"
+          echo "final_apk=$OUT/Ibrahim-Compressor.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Upload final APK and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ibrahim-compressor-renamed-${{ github.run_number }}
+          path: ${{ runner.temp }}/ibrahim-apk-lab/out/*
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish modified APK
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINAL_APK: ${{ steps.sign.outputs.final_apk }}
+          JOB_ID: ${{ steps.config.outputs.job_id }}
+          APP_NAME: ${{ steps.config.outputs.app_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="android-lab-$JOB_ID-run-$GITHUB_RUN_NUMBER"
+          cd "$RUNNER_TEMP/ibrahim-apk-lab/out"
+          gh release create "$TAG" \
+            "$FINAL_APK#$APP_NAME.apk" \
+            "SHA256SUMS.txt" \
+            "build-report.txt" \
+            "integrity-check.txt" \
+            "signature-verification.txt" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$APP_NAME — renamed APK build #$GITHUB_RUN_NUMBER" \
+            --notes-file "release-notes.txt"

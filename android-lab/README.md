@@ -25,9 +25,11 @@ The agent creates one file per task in `android-lab/jobs/<job-id>.json`. Support
 - `apk_path`: optional APK path relative to the project directory. Otherwise the workflow finds a debug APK.
 - `patch_file`: optional unified diff stored under `android-lab/patches/`; applied to the checked-out source before building.
 - `test_script`: optional Bash test stored under `android-lab/tests/`; executed against the running emulator after the default launch check. The script can use `adb` and should return a non-zero code on failure.
+- `audit_script`: optional static APK audit stored under `android-lab/audits/`; executed after package/signature checks and before emulator installation. It receives the APK path, package ID, and report output path.
 - `apk_url`: alternatively, a direct HTTPS URL to an APK. Use this instead of `source_repo`.
 - `package_name`: optional application ID override; otherwise read from the APK.
 - `api_level`: emulator API level; defaults to `35`.
+- `compile_sdk`: SDK platform used by Gradle; defaults to `api_level`. Android 17 API 37 uses the `android-37.0` platform package and Build Tools 37.0.0.
 - `emulator_arch`: `x86_64` (default) or `arm64-v8a`.
 - `publish_release`: whether to create a test prerelease after the emulator smoke test; defaults to `true`.
 

@@ -109,40 +109,83 @@ object IbrahimAdultCatalog {
     RegexOption.IGNORE_CASE
   )
 
+  private data class PackageSpec(
+    val metadata: JSONObject,
+    val repositoryUrl: String
+  )
+
+  private data class PreparedPackage(
+    val file: File,
+    val internalName: String,
+    val packageUrl: String
+  )
+
+  private suspend fun fetchIndex(url: String): JSONArray? = withContext(Dispatchers.IO) {
+    runCatching {
+      val connection = URL(url).openConnection().apply {
+        connectTimeout = 15_000
+        readTimeout = 30_000
+        setRequestProperty("User-Agent", "IbrahimOne/1.0 Android")
+      }
+      connection.getInputStream().use { input ->
+        JSONArray(input.bufferedReader().use { it.readText() })
+      }
+    }.getOrNull()
+  }
+
   suspend fun installAndLoad(context: Context): InstallResult = withContext(Dispatchers.IO) {
     CloudStreamHost.boot(context)
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     synchronized(pathLock) {
       allowedPluginPaths = prefs.getStringSet(PATHS_KEY, mutableSetOf<String>()).orEmpty().toSet()
     }
-    val manifestText = runCatching {
-      URL(INDEX_URL).openStream().bufferedReader().use { it.readText() }
-    }.getOrElse {
-      Log.w(TAG, "Adult catalogue fetch failed", it)
+
+    val mainIndex = fetchIndex(INDEX_URL)
+    if (mainIndex == null) {
+      Log.w(TAG, "Primary adult catalogue fetch failed")
       CloudStreamHost.loadInstalled(context)
       return@withContext InstallResult(0, enabledAdultProviders().size, 0)
     }
 
-    val manifest = runCatching { JSONArray(manifestText) }.getOrElse {
-      Log.w(TAG, "Adult catalogue JSON was invalid", it)
-      CloudStreamHost.loadInstalled(context)
-      return@withContext InstallResult(0, APIHolder.apis.size, 0)
+    val mainEntries = buildList {
+      for (i in 0 until mainIndex.length()) {
+        val item = mainIndex.optJSONObject(i) ?: continue
+        if (isAllowed(item, requireAdultPrefix = true)) add(item)
+      }
+    }.distinctBy { it.optString("internalName").ifBlank { it.optString("url") } }
+
+    val knownNames = mainEntries.map { it.optString("internalName").lowercase() }.toSet()
+
+    // Supplemental repository: active NSFW extensions with published SHA-256 hashes.
+    // Names already supplied by the primary index are deliberately not installed twice.
+    val supplementalIndex = fetchIndex(SOFIE_INDEX_URL)
+    val supplementalEntries = if (supplementalIndex == null) {
+      emptyList()
+    } else {
+      buildList {
+        for (i in 0 until supplementalIndex.length()) {
+          val item = supplementalIndex.optJSONObject(i) ?: continue
+          if (isAllowed(item, requireAdultPrefix = false)) add(item)
+        }
+      }.filterNot { it.optString("internalName").lowercase() in knownNames }
+        .distinctBy { it.optString("internalName").ifBlank { it.optString("url") } }
     }
 
-    val entries = buildList {
-      for (i in 0 until manifest.length()) {
-        val item = manifest.optJSONObject(i) ?: continue
-        if (isAllowed(item)) add(item)
-      }
-    }.distinctBy { it.optString("internalName").ifBlank { it.optString("url") } }.take(100)
+    val specs = mainEntries.map { PackageSpec(it, REPO_URL) } +
+      supplementalEntries.map { PackageSpec(it, SOFIE_REPO_URL) }
 
     runCatching { ProviderCatalog.addRepository(context, REPO_URL) }
+    if (supplementalEntries.isNotEmpty()) {
+      runCatching { ProviderCatalog.addRepository(context, SOFIE_REPO_URL) }
+    }
 
     val semaphore = Semaphore(4)
     val prepared = coroutineScope {
-      entries.map { item ->
+      specs.map { spec ->
         async(Dispatchers.IO) {
-          semaphore.withPermit { preparePackage(context, item) }
+          semaphore.withPermit {
+            preparePackage(context, spec.metadata, spec.repositoryUrl)
+          }
         }
       }.awaitAll()
     }
@@ -155,25 +198,35 @@ object IbrahimAdultCatalog {
         failed++
         continue
       }
-      val (file, internalName) = item
       val success = runCatching {
-        PluginManager.loadPlugin(context, file, internalName, REPO_URL)
+        PluginManager.loadPlugin(context, item.file, item.internalName, item.packageUrl)
       }.getOrElse {
-        Log.w(TAG, "Plugin load failed: " + internalName, it)
+        Log.w(TAG, "Plugin load failed: " + item.internalName, it)
         false
       }
       if (success) {
         loaded++
-        allowedPaths.add(file.absolutePath)
-      } else failed++
+        allowedPaths.add(item.file.absolutePath)
+      } else {
+        failed++
+      }
     }
 
     CloudStreamHost.loadInstalled(context)
     synchronized(pathLock) { allowedPluginPaths = allowedPaths.toSet() }
     prefs.edit().putStringSet(PATHS_KEY, allowedPaths).apply()
+
     val visibleProviders = enabledAdultProviders().size
-    Log.i(TAG, "Accepted " + entries.size + "; loaded calls: " + loaded + "; adult providers: " + visibleProviders + "; failed: " + failed)
-    InstallResult(entries.size, visibleProviders, failed)
+    Log.i(
+      TAG,
+      "Accepted " + specs.size +
+        " packages (primary=" + mainEntries.size +
+        ", supplemental=" + supplementalEntries.size +
+        "); loaded=" + loaded +
+        "; adult providers=" + visibleProviders +
+        "; failed=" + failed
+    )
+    InstallResult(specs.size, visibleProviders, failed)
   }
 
   private fun isAllowed(item: JSONObject): Boolean {
@@ -191,13 +244,17 @@ object IbrahimAdultCatalog {
     return true
   }
 
-  private fun preparePackage(context: Context, item: JSONObject): Pair<File, String>? {
+  private fun preparePackage(
+    context: Context,
+    item: JSONObject,
+    repositoryUrl: String
+  ): PreparedPackage? {
     val internalName = item.optString("internalName").trim().ifBlank {
       item.optString("name").removePrefix("[Adult]").trim()
     }.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { return null }
     val url = item.optString("url").trim()
     val expected = item.optString("fileHash").removePrefix("sha256-").lowercase()
-    val target = PluginManager.getPluginPath(context, internalName, REPO_URL)
+    val target = PluginManager.getPluginPath(context, internalName, repositoryUrl)
     target.parentFile?.mkdirs()
 
     if (!target.isFile || sha256(target.readBytes()) != expected) {

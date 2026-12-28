@@ -27,6 +27,8 @@ class IbrahimMpvActivity : ComponentActivity() {
     const val EXTRA_TITLE = "ibrahim.mpg.title"
     const val EXTRA_HEADERS = "ibrahim.mpg.headers"
     const val EXTRA_POSITION = "ibrahim.mpg.position"
+    const val EXTRA_RESULT_POSITION = "ibrahim.mpg.result_position"
+    const val EXTRA_RESULT_DURATION = "ibrahim.mpg.result_duration"
     private const val TITLE_ID = 0x1B2A
   }
 
@@ -178,7 +180,8 @@ class IbrahimMpvActivity : ComponentActivity() {
     setContentView(root)
 
     MPVLib.addObserver(observer)
-    mpvView.initialize(filesDir.resolve("mpv").absolutePath, cacheDir.absolutePath)
+    val mpvConfig = filesDir.resolve("mpv").apply { mkdirs() }
+    mpvView.initialize(mpvConfig.absolutePath, cacheDir.absolutePath)
 
     val startAt = intent.getLongExtra(EXTRA_POSITION, 0L)
     if (startAt > 0L) handler.postDelayed({
@@ -208,6 +211,7 @@ class IbrahimMpvActivity : ComponentActivity() {
 
   private fun openWebsite() {
     if (pageUrl.isBlank()) return
+    runCatching { MPVLib.setPropertyBoolean("pause", true) }
     startActivity(android.content.Intent(this, IbrahimWebPlayerActivity::class.java).apply {
       putExtra(IbrahimWebPlayerActivity.EXTRA_URL, pageUrl)
       putExtra(IbrahimWebPlayerActivity.EXTRA_TITLE, intent.getStringExtra(EXTRA_TITLE).orEmpty())
@@ -317,6 +321,12 @@ class IbrahimMpvActivity : ComponentActivity() {
   override fun onDestroy() {
     handler.removeCallbacks(progressTicker)
     if (::mpvView.isInitialized) {
+      val current = runCatching { MPVLib.getPropertyDouble("time-pos") ?: 0.0 }.getOrDefault(0.0)
+      val total = runCatching { MPVLib.getPropertyDouble("duration") ?: 0.0 }.getOrDefault(0.0)
+      setResult(RESULT_OK, android.content.Intent().apply {
+        putExtra(EXTRA_RESULT_POSITION, (current * 1000.0).toLong().coerceAtLeast(0L))
+        putExtra(EXTRA_RESULT_DURATION, (total * 1000.0).toLong().coerceAtLeast(0L))
+      })
       MPVLib.removeObserver(observer)
       runCatching { mpvView.destroy() }
     }

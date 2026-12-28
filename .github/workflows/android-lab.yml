@@ -75,8 +75,10 @@ jobs:
           apk_path = string("apk_path")
           patch_file = string("patch_file")
           test_script = string("test_script")
+          audit_script = string("audit_script")
           package_name = string("package_name")
           api_level = str(data.get("api_level", 35))
+          compile_sdk = str(data.get("compile_sdk", api_level))
           emulator_arch = string("emulator_arch", "x86_64") or "x86_64"
           publish_release = data.get("publish_release", True)
 
@@ -92,7 +94,7 @@ jobs:
               raise SystemExit("source_repo must be a public GitHub repository in owner/repo format")
           if not re.fullmatch(r"[A-Za-z0-9._/-]+", source_ref) or ".." in PurePosixPath(source_ref).parts:
               raise SystemExit("source_ref contains invalid characters")
-          for name, value in (("project_dir", project_dir), ("apk_path", apk_path), ("patch_file", patch_file), ("test_script", test_script)):
+          for name, value in (("project_dir", project_dir), ("apk_path", apk_path), ("patch_file", patch_file), ("test_script", test_script), ("audit_script", audit_script)):
               if value:
                   path = PurePosixPath(value)
                   if path.is_absolute() or ".." in path.parts:
@@ -101,6 +103,8 @@ jobs:
               raise SystemExit("patch_file must be stored under android-lab/patches/")
           if test_script and not test_script.startswith("android-lab/tests/"):
               raise SystemExit("test_script must be stored under android-lab/tests/")
+          if audit_script and not audit_script.startswith("android-lab/audits/"):
+              raise SystemExit("audit_script must be stored under android-lab/audits/")
           if not re.fullmatch(r"[:A-Za-z0-9_-]+", gradle_task):
               raise SystemExit("gradle_task contains unsupported characters")
           if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", gradle_version):
@@ -113,6 +117,12 @@ jobs:
               raise SystemExit("api_level must be an integer")
           if api < 29 or api > 36:
               raise SystemExit("api_level must be between 29 and 36")
+          try:
+              compile = int(compile_sdk)
+          except ValueError:
+              raise SystemExit("compile_sdk must be an integer")
+          if compile < api or compile > 37:
+              raise SystemExit("compile_sdk must be >= api_level and <= 37")
           if emulator_arch not in ("x86_64", "arm64-v8a"):
               raise SystemExit("emulator_arch must be x86_64 or arm64-v8a")
           if not isinstance(publish_release, bool):
@@ -131,8 +141,10 @@ jobs:
               "apk_path": apk_path,
               "patch_file": patch_file,
               "test_script": test_script,
+              "audit_script": audit_script,
               "package_name": package_name,
               "api_level": str(api),
+              "compile_sdk": str(compile),
               "emulator_arch": emulator_arch,
               "publish_release": str(publish_release).lower(),
           }
@@ -168,6 +180,7 @@ jobs:
         shell: bash
         env:
           API_LEVEL: ${{ steps.config.outputs.api_level }}
+          COMPILE_SDK: ${{ steps.config.outputs.compile_sdk }}
           EMULATOR_ARCH: ${{ steps.config.outputs.emulator_arch }}
         run: |
           set -euo pipefail
@@ -183,6 +196,7 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
             "platforms;android-$API_LEVEL" \
+            "platforms;android-$COMPILE_SDK" \
             "build-tools;36.0.0" \
             "emulator" \
             "system-images;android-$API_LEVEL;google_apis;$EMULATOR_ARCH"
@@ -198,6 +212,7 @@ jobs:
           APK_RELATIVE_PATH: ${{ steps.config.outputs.apk_path }}
           PATCH_FILE: ${{ steps.config.outputs.patch_file }}
           TEST_SCRIPT: ${{ steps.config.outputs.test_script }}
+          AUDIT_SCRIPT: ${{ steps.config.outputs.audit_script }}
           CONFIG_PACKAGE: ${{ steps.config.outputs.package_name }}
           JOB_ID: ${{ steps.config.outputs.job_id }}
         run: |
@@ -271,8 +286,21 @@ jobs:
             echo "Launcher activity: ${MAIN_ACTIVITY:-not declared}"
             echo "Native ABIs: ${ABI_INFO:-Java-only / not declared}"
             echo "API level: ${{ steps.config.outputs.api_level }}"
+            echo "Compile SDK: ${{ steps.config.outputs.compile_sdk }}"
             echo "Emulator architecture: ${{ steps.config.outputs.emulator_arch }}"
+            echo "Upstream repository: ${{ steps.config.outputs.source_repo }}"
+            echo "Upstream ref: ${{ steps.config.outputs.source_ref }}"
           } | tee "$OUT_DIR/report/apk-metadata.txt"
+
+          if [[ -n "$AUDIT_SCRIPT" ]]; then
+            AUDIT_ABS="$GITHUB_WORKSPACE/$AUDIT_SCRIPT"
+            test -s "$AUDIT_ABS"
+            bash "$AUDIT_ABS" "$OUT_DIR/app.apk" "$APK_PACKAGE" "$OUT_DIR/report/security-audit.txt"
+          fi
+
+          if [[ -n "$SOURCE_REPO" && -s "$GITHUB_WORKSPACE/app-source/LICENSE" ]]; then
+            cp "$GITHUB_WORKSPACE/app-source/LICENSE" "$OUT_DIR/UPSTREAM-LICENSE-MIT.txt"
+          fi
 
       - name: Run install, launch and crash smoke test on Android emulator
         id: emulator
@@ -365,6 +393,7 @@ jobs:
             "$APK_PATH#${APP_NAME}.apk" \
             "$RUNNER_TEMP/android-lab/SHA256SUMS.txt" \
             "$RUNNER_TEMP/android-lab/Android-Lab-Test-Report.zip" \
+            "$RUNNER_TEMP/android-lab/UPSTREAM-LICENSE-MIT.txt" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$APP_NAME — Android Lab test build #$GITHUB_RUN_NUMBER" \
             --notes "Install/launch smoke test passed on the configured Android emulator. This confirms startup and crash smoke coverage only; it is not a complete functional or device-compatibility certification." \

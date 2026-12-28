@@ -74,6 +74,7 @@ jobs:
           gradle_version = string("gradle_version", "8.9") or "8.9"
           apk_path = string("apk_path")
           patch_file = string("patch_file")
+          rebrand_script = string("rebrand_script")
           test_script = string("test_script")
           audit_script = string("audit_script")
           package_name = string("package_name")
@@ -94,13 +95,15 @@ jobs:
               raise SystemExit("source_repo must be a public GitHub repository in owner/repo format")
           if not re.fullmatch(r"[A-Za-z0-9._/-]+", source_ref) or ".." in PurePosixPath(source_ref).parts:
               raise SystemExit("source_ref contains invalid characters")
-          for name, value in (("project_dir", project_dir), ("apk_path", apk_path), ("patch_file", patch_file), ("test_script", test_script), ("audit_script", audit_script)):
+          for name, value in (("project_dir", project_dir), ("apk_path", apk_path), ("patch_file", patch_file), ("rebrand_script", rebrand_script), ("test_script", test_script), ("audit_script", audit_script)):
               if value:
                   path = PurePosixPath(value)
                   if path.is_absolute() or ".." in path.parts:
                       raise SystemExit(f"{name} must be a safe relative path")
           if patch_file and not patch_file.startswith("android-lab/patches/"):
               raise SystemExit("patch_file must be stored under android-lab/patches/")
+          if rebrand_script and not rebrand_script.startswith("android-lab/scripts/"):
+              raise SystemExit("rebrand_script must be stored under android-lab/scripts/")
           if test_script and not test_script.startswith("android-lab/tests/"):
               raise SystemExit("test_script must be stored under android-lab/tests/")
           if audit_script and not audit_script.startswith("android-lab/audits/"):
@@ -142,6 +145,7 @@ jobs:
               "gradle_version": gradle_version,
               "apk_path": apk_path,
               "patch_file": patch_file,
+              "rebrand_script": rebrand_script,
               "test_script": test_script,
               "audit_script": audit_script,
               "package_name": package_name,
@@ -218,6 +222,7 @@ jobs:
           GRADLE_TASK: ${{ steps.config.outputs.gradle_task }}
           APK_RELATIVE_PATH: ${{ steps.config.outputs.apk_path }}
           PATCH_FILE: ${{ steps.config.outputs.patch_file }}
+          REBRAND_SCRIPT: ${{ steps.config.outputs.rebrand_script }}
           TEST_SCRIPT: ${{ steps.config.outputs.test_script }}
           AUDIT_SCRIPT: ${{ steps.config.outputs.audit_script }}
           CONFIG_PACKAGE: ${{ steps.config.outputs.package_name }}
@@ -245,6 +250,11 @@ jobs:
               test -s "$PATCH_ABS"
               git apply --check "$PATCH_ABS"
               git apply "$PATCH_ABS"
+            fi
+            if [[ -n "$REBRAND_SCRIPT" ]]; then
+              REBRAND_ABS="$GITHUB_WORKSPACE/$REBRAND_SCRIPT"
+              test -s "$REBRAND_ABS"
+              python3 "$REBRAND_ABS" "$PROJECT_ROOT"
             fi
             if [[ -f ./gradlew ]]; then
               chmod +x ./gradlew

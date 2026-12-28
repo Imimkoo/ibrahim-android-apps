@@ -6,7 +6,8 @@ EXPECTED_PACKAGE="${2:?Expected package required}"
 REPORT_PATH="${3:?Report path required}"
 
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-BUILD_TOOLS="$SDK_ROOT/build-tools/36.0.0"
+BUILD_TOOLS_VERSION="${ANDROID_BUILD_TOOLS_VERSION:-37.0.0}"
+BUILD_TOOLS="$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION"
 AAPT="$BUILD_TOOLS/aapt"
 APKSIGNER="$BUILD_TOOLS/apksigner"
 

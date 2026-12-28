@@ -68,6 +68,15 @@ end = s.find("  if (resolvedStart == null)", start)
 if start < 0 or end < 0:
     raise SystemExit("Could not locate first-run onboarding gate")
 s = s[:start] + "  // Ibrahim One starts directly in the unified source feed.\n  val resolvedStart = ROUTE_HOME\n\n" + s[end:]
+provider_detail_call = "        onOpenDetail = onOpenDetail\n      )"
+if s.count(provider_detail_call) != 2:
+    raise SystemExit("Expected two DetailScreen calls when wiring provider recommendations")
+s = s.replace(
+    provider_detail_call,
+    "        onOpenDetail = onOpenDetail,\n"
+    "        onOpenProviderDetail = onOpenProviderDetail\n"
+    "      )",
+)
 cinera_app.write_text(s, encoding="utf-8")
 
 # A tap on a video card should start playback automatically. Try the first
@@ -79,8 +88,16 @@ ds = replace_once(
     ds,
     "import io.github.askairt.cineratv.ui.viewmodel.DetailViewModel\n",
     "import io.github.askairt.cineratv.ui.viewmodel.DetailViewModel\n"
-    "import io.github.askairt.cineratv.ui.player.IbrahimWebPlayerActivity\n",
-    "web player detail import",
+    "import io.github.askairt.cineratv.ui.player.IbrahimWebPlayerActivity\n"
+    "import io.github.askairt.cineratv.data.provider.IbrahimAdultCatalog\n",
+    "web player and adult catalog detail imports",
+)
+ds = replace_once(
+    ds,
+    "  onOpenDetail: ((MediaType, String) -> Unit)? = null,\n",
+    "  onOpenDetail: ((MediaType, String) -> Unit)? = null,\n"
+    "  onOpenProviderDetail: ((String, String) -> Unit)? = null,\n",
+    "provider recommendation navigation callback",
 )
 ds = replace_once(
     ds,
@@ -143,7 +160,124 @@ auto_play = """  LaunchedEffect(providerName, providerUrl, uiState.detail) {
   }
 """
 ds = replace_once(ds, detail_loader, detail_loader + auto_play, "automatic first playable stream")
+related_slot = """        if (providerName != null && providerUrl != null && onOpenProviderDetail != null) {
+          item(key = "ibrahim_related_videos") {
+            IbrahimProviderRecommendationsSection(
+              providerName = providerName,
+              providerUrl = providerUrl,
+              title = uiState.detail?.title.orEmpty(),
+              horizontalPad = pad,
+              onOpenProviderDetail = onOpenProviderDetail
+            )
+          }
+        }
+
+        // Stream Sources sidebar. Kept composed while hidden so the slide-out
+"""
+ds = replace_once(
+    ds,
+    "        // Stream Sources sidebar. Kept composed while hidden so the slide-out\n",
+    related_slot,
+    "related video section",
+)
 detail_screen.write_text(ds, encoding="utf-8")
+related_function = r'''
+@Composable
+private fun IbrahimProviderRecommendationsSection(
+  providerName: String,
+  providerUrl: String,
+  title: String,
+  horizontalPad: Dp,
+  onOpenProviderDetail: (String, String) -> Unit
+) {
+  var videos by remember(providerName, providerUrl, title) {
+    mutableStateOf<List<IbrahimAdultCatalog.RelatedVideo>>(emptyList())
+  }
+  var loading by remember(providerName, providerUrl, title) { mutableStateOf(true) }
+
+  LaunchedEffect(providerName, providerUrl, title) {
+    loading = true
+    videos = IbrahimAdultCatalog.searchRelated(
+      title = title,
+      currentProvider = providerName,
+      excludeUrl = providerUrl
+    )
+    loading = false
+  }
+
+  if (loading || videos.isNotEmpty()) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = horizontalPad, vertical = 10.dp)
+    ) {
+      Text(
+        text = "فيديوهات مشابهة",
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onBackground
+      )
+      if (loading && videos.isEmpty()) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+          Text(
+            text = "جارٍ البحث في بقية المصادر…",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+      if (videos.isNotEmpty()) {
+        LazyRow(
+          contentPadding = PaddingValues(top = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          items(videos, key = { it.providerName + "|" + it.pageUrl }) { video ->
+            Column(
+              modifier = Modifier
+                .width(176.dp)
+                .clickable { onOpenProviderDetail(video.providerName, video.pageUrl) }
+            ) {
+              Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
+              ) {
+                AsyncImage(
+                  model = video.posterUrl,
+                  contentDescription = video.title,
+                  modifier = Modifier.fillMaxWidth().height(100.dp),
+                  contentScale = ContentScale.Crop
+                )
+              }
+              Spacer(Modifier.height(6.dp))
+              Text(
+                text = video.title,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+              Text(
+                text = video.providerName,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.primary
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+'''
+with detail_screen.open("a", encoding="utf-8") as handle:
+    handle.write("\n" + related_function)
 
 # Present the Ibrahim identity and register the native/browser activities.
 strings = app / "src/main/res/values/strings.xml"

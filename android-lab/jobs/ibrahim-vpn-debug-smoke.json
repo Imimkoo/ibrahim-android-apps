@@ -1,0 +1,12 @@
+{
+  "job_id": "ibrahim-vpn-debug-smoke",
+  "app_name": "Ibrahim VPN",
+  "project_dir": "ibrahim-vpn",
+  "gradle_task": "assembleDebug",
+  "gradle_version": "8.9",
+  "apk_path": "app/build/outputs/apk/debug/app-debug.apk",
+  "package_name": "com.ibrahim.vpn.debug",
+  "api_level": 35,
+  "emulator_arch": "x86_64",
+  "publish_release": true
+}

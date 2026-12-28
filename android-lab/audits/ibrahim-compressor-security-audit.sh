@@ -76,16 +76,16 @@ import re, sys
 manifest_path, package, report_path = sys.argv[1:4]
 text = open(manifest_path, encoding="utf-8", errors="replace").read()
 permission_name = package + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
-blocks = re.split(r"(?=^\\s*E: )", text, flags=re.MULTILINE)
+blocks = re.split(r"(?=^\s*E: )", text, flags=re.MULTILINE)
 block = next(
     (item for item in blocks
-     if re.search(r"^\\s*E: permission(?:\\s|$)", item, re.MULTILINE)
+     if re.search(r"^\s*E: permission(?:\s|$)", item, re.MULTILINE)
      and permission_name in item),
     None,
 )
 if block is None:
     raise SystemExit("FAIL: AndroidX dynamic receiver permission declaration is missing from the APK manifest.")
-if not re.search(r"android:protectionLevel\\([^)]*\\).*?0x0*2\\b", block, re.DOTALL):
+if not re.search(r"android:protectionLevel\([^)]*\).*?0x0*2\b", block, re.DOTALL):
     raise SystemExit("FAIL: Dynamic receiver custom permission is not explicitly signature-protected (protectionLevel=signature).")
 with open(report_path, "a", encoding="utf-8") as out:
     out.write("PASS: AndroidX dynamic receiver permission is declared with signature protection (only same-signature apps can hold it).\\n")

@@ -11,6 +11,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,6 +43,56 @@ object IbrahimAdultCatalog {
     return CloudStreamResolver.enabledProviders().filter { api ->
       api.sourcePlugin?.let { it in allowed } == true
     }
+  }
+
+  data class RelatedVideo(
+    val title: String,
+    val posterUrl: String?,
+    val providerName: String,
+    val pageUrl: String
+  )
+
+  /**
+   * Query the current adult source first, then the other verified adult providers.
+   * Each provider is isolated by a timeout so one slow website cannot stall the list.
+   */
+  suspend fun searchRelated(
+    title: String,
+    currentProvider: String,
+    excludeUrl: String,
+    limit: Int = 36
+  ): List<RelatedVideo> = withContext(Dispatchers.IO) {
+    val query = title.trim()
+    if (query.length < 2) return@withContext emptyList()
+    val providers = enabledAdultProviders()
+      .sortedBy { if (it.name == currentProvider) 0 else 1 }
+      .take(80)
+
+    val results = coroutineScope {
+      providers.map { api ->
+        async(Dispatchers.IO) {
+          withTimeoutOrNull(9_000L) {
+            runCatching { api.search(query, 1)?.items.orEmpty() }
+              .getOrDefault(emptyList())
+              .mapNotNull { item ->
+                val page = item.url.trim()
+                if ((!page.startsWith("https://") && !page.startsWith("http://")) || page == excludeUrl) {
+                  null
+                } else {
+                  RelatedVideo(
+                    title = item.name.ifBlank { api.name },
+                    posterUrl = item.posterUrl,
+                    providerName = api.name,
+                    pageUrl = page
+                  )
+                }
+              }
+          }.orEmpty()
+        }
+      }.awaitAll().flatten()
+    }
+
+    results.distinctBy { it.pageUrl }.take(limit)
   }
 
   data class InstallResult(

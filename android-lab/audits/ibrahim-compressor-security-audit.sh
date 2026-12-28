@@ -54,15 +54,46 @@ PERMISSIONS="$("$AAPT" dump permissions "$APK_PATH")"
 printf '%s\n' "$PERMISSIONS" | sed -n "s/.*name='\([^']*\)'.*/\1/p" | sort -u > "$TMP/permissions.txt"
 
 ALLOWED_PERMISSIONS="$TMP/allowed-permissions.txt"
-cat > "$ALLOWED_PERMISSIONS" <<'EOF'
+cat > "$ALLOWED_PERMISSIONS" <<EOF
 android.permission.FOREGROUND_SERVICE
 android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING
 android.permission.POST_NOTIFICATIONS
 android.permission.POST_PROMOTED_NOTIFICATIONS
+android.permission.WAKE_LOCK
+${EXPECTED_PACKAGE}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 EOF
 
 cat "$TMP/permissions.txt" >> "$REPORT_PATH"
 echo >> "$REPORT_PATH"
+
+# AndroidX Core contributes this app-scoped permission to emulate
+# RECEIVER_NOT_EXPORTED on older Android releases. It is only acceptable
+# when the merged APK declares it at signature protection level (0x2).
+MANIFEST_TREE="$TMP/manifest-tree.txt"
+"$AAPT" dump xmltree "$APK_PATH" AndroidManifest.xml > "$MANIFEST_TREE"
+python3 - "$MANIFEST_TREE" "$EXPECTED_PACKAGE" "$REPORT_PATH" <<'PY'
+import re, sys
+manifest_path, package, report_path = sys.argv[1:4]
+text = open(manifest_path, encoding="utf-8", errors="replace").read()
+permission_name = package + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+blocks = re.split(r"(?=^\\s*E: )", text, flags=re.MULTILINE)
+block = next(
+    (item for item in blocks
+     if re.search(r"^\\s*E: permission(?:\\s|$)", item, re.MULTILINE)
+     and permission_name in item),
+    None,
+)
+if block is None:
+    raise SystemExit("FAIL: AndroidX dynamic receiver permission declaration is missing from the APK manifest.")
+if not re.search(r"android:protectionLevel\\([^)]*\\).*?0x0*2\\b", block, re.DOTALL):
+    raise SystemExit("FAIL: Dynamic receiver custom permission is not explicitly signature-protected (protectionLevel=signature).")
+with open(report_path, "a", encoding="utf-8") as out:
+    out.write("PASS: AndroidX dynamic receiver permission is declared with signature protection (only same-signature apps can hold it).\\n")
+PY
+
+{
+  echo "REVIEWED: WAKE_LOCK is a normal Android permission introduced by the Media3 ExoPlayer dependency used by the video media pipeline. It can keep CPU processing awake; it does not grant network, storage, contacts, location, microphone, or camera access. Runtime wake-lock usage still needs battery-behaviour checks."
+} >> "$REPORT_PATH"
 
 RISKY_PERMISSION_PATTERN='(INTERNET|READ_SMS|SEND_SMS|RECEIVE_SMS|READ_CONTACTS|WRITE_CONTACTS|READ_CALL_LOG|WRITE_CALL_LOG|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|ACCESS_BACKGROUND_LOCATION|SYSTEM_ALERT_WINDOW|REQUEST_INSTALL_PACKAGES|MANAGE_EXTERNAL_STORAGE|READ_PHONE_STATE|RECORD_AUDIO|CAMERA|BIND_ACCESSIBILITY_SERVICE)'
 if grep -E "$RISKY_PERMISSION_PATTERN" "$TMP/permissions.txt" > "$TMP/risky-permissions.txt"; then

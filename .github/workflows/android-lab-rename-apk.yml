@@ -112,26 +112,40 @@ jobs:
           SOURCE_APK="$RUNNER_TEMP/ibrahim-apk-lab/source.apk"
           curl --fail --location --retry 4 --retry-delay 2 \
             --connect-timeout 25 --max-time 900 \
-            -A "Mozilla/5.0 (compatible; IbrahimAndroidLab/1.0)" \
+            -e "https://root-device.com/download/files/591/d2a7361fc0a65f0934f7c080dc5f2561.html" \
+            -H "Accept: application/vnd.android.package-archive,application/octet-stream,*/*" \
+            -A "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36" \
             "$APK_URL" -o "$SOURCE_APK"
           test -s "$SOURCE_APK"
           SIZE="$(stat -c%s "$SOURCE_APK")"
+          echo "Downloaded bytes: $SIZE"
+          file "$SOURCE_APK"
+          echo "First 32 bytes:"
+          od -An -tx1 -N32 "$SOURCE_APK"
           if (( SIZE < 1000000 || SIZE > 300000000 )); then
             echo "Downloaded file has an implausible APK size: $SIZE bytes"
             exit 1
           fi
-          unzip -t "$SOURCE_APK" >/dev/null
           ACTUAL_SHA256="$(sha256sum "$SOURCE_APK" | awk '{print $1}')"
           echo "$ACTUAL_SHA256  source.apk" > "$RUNNER_TEMP/ibrahim-apk-lab/out/source-SHA256SUMS.txt"
+          echo "Expected SHA-256: $EXPECTED_SHA256"
+          echo "Actual SHA-256:   $ACTUAL_SHA256"
           if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
-            echo "Source APK checksum mismatch."
-            echo "Expected: $EXPECTED_SHA256"
-            echo "Actual:   $ACTUAL_SHA256"
+            echo "Source APK checksum mismatch; refusing to modify an unverified download."
+            exit 1
+          fi
+          set +e
+          unzip -t "$SOURCE_APK" > "$RUNNER_TEMP/ibrahim-apk-lab/out/source-zip-validation.txt" 2>&1
+          ZIP_STATUS=$?
+          set -e
+          tail -n 25 "$RUNNER_TEMP/ibrahim-apk-lab/out/source-zip-validation.txt"
+          if [[ "$ZIP_STATUS" -ne 0 ]]; then
+            echo "Downloaded bytes match the published checksum but ZIP/APK validation failed."
             exit 1
           fi
           echo "source_apk=$SOURCE_APK" >> "$GITHUB_OUTPUT"
           echo "source_size=$SIZE" >> "$GITHUB_OUTPUT"
-          echo "Verified source APK SHA-256: $ACTUAL_SHA256"
+          echo "Verified source APK SHA-256 and ZIP structure: $ACTUAL_SHA256"
 
       - name: Decode APK and change only visible app labels
         id: rename

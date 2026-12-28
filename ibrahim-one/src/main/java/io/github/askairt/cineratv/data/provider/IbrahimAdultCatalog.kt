@@ -59,7 +59,7 @@ object IbrahimAdultCatalog {
     CloudStreamHost.boot(context)
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     synchronized(pathLock) {
-      allowedPluginPaths = prefs.getStringSet(PATHS_KEY, emptySet()).orEmpty().toSet()
+      allowedPluginPaths = prefs.getStringSet(PATHS_KEY, mutableSetOf<String>()).orEmpty().toSet()
     }
     val manifestText = runCatching {
       URL(INDEX_URL).openStream().bufferedReader().use { it.readText() }

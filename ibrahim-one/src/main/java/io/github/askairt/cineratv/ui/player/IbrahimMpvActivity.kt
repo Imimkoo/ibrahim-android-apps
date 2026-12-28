@@ -43,6 +43,7 @@ class IbrahimMpvActivity : ComponentActivity() {
   private var isPaused = false
   private var totalSeconds = 0.0
   private var firstFrame = false
+  private var websiteFallbackStarted = false
   private val handler = Handler(Looper.getMainLooper())
   private val prefs by lazy { getSharedPreferences("ibrahim_buffer", MODE_PRIVATE) }
 
@@ -189,7 +190,10 @@ class IbrahimMpvActivity : ComponentActivity() {
     }, 1100L)
 
     handler.postDelayed({
-      if (!firstFrame && !isFinishing) {
+      if (!firstFrame && !isFinishing && pageUrl.isNotBlank()) {
+        status.text = "تعذر بدء البث المباشر؛ يتم فتح مشغل الموقع"
+        openWebsite()
+      } else if (!firstFrame && !isFinishing) {
         status.text = "المصدر لم يبدأ بعد"
         showWebsiteButton()
       }
@@ -210,12 +214,14 @@ class IbrahimMpvActivity : ComponentActivity() {
   }
 
   private fun openWebsite() {
-    if (pageUrl.isBlank()) return
+    if (pageUrl.isBlank() || websiteFallbackStarted || isFinishing) return
+    websiteFallbackStarted = true
     runCatching { MPVLib.setPropertyBoolean("pause", true) }
     startActivity(android.content.Intent(this, IbrahimWebPlayerActivity::class.java).apply {
       putExtra(IbrahimWebPlayerActivity.EXTRA_URL, pageUrl)
       putExtra(IbrahimWebPlayerActivity.EXTRA_TITLE, intent.getStringExtra(EXTRA_TITLE).orEmpty())
     })
+    finish()
   }
 
   private fun showBufferPanel() {

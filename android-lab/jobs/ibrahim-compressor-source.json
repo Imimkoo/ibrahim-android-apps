@@ -12,5 +12,6 @@
   "api_level": 34,
   "compile_sdk": 37,
   "emulator_arch": "x86_64",
-  "publish_release": true
+  "publish_release": true,
+  "rebuild_after_sdk_package_fix": 1
 }

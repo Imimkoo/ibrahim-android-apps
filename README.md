@@ -2,6 +2,13 @@
 
 Public workspace for Ibrahim's Android customizations and reproducible build pipelines.
 
+## Ibrahim Android Lab
+
+- **Lab guide:** [android-lab/README.md](android-lab/README.md)
+- **Automated workflow:** [Android Lab — Build, install and smoke test](.github/workflows/android-lab.yml)
+- Every new job JSON under `android-lab/jobs/` triggers a build/install/launch smoke test on an Android emulator.
+- Successful tests publish a downloadable APK prerelease with SHA-256 and emulator diagnostics; failed runs upload logs and screenshots as workflow artifacts.
+
 ## Ibrahim VPN — current Android release
 
 - **Installable APK:** [Ibrahim VPN 1.0.2](https://github.com/Imimkoo/ibrahim-android-apps/releases/download/ibrahim-vpn-v1.0.2/Ibrahim-VPN-1.0.2-Android.apk)

@@ -160,15 +160,26 @@ auto_play = """  LaunchedEffect(providerName, providerUrl, uiState.detail) {
   }
 """
 ds = replace_once(ds, detail_loader, detail_loader + auto_play, "automatic first playable stream")
-related_slot = """        if (providerName != null && providerUrl != null && onOpenProviderDetail != null) {
-          item(key = "ibrahim_related_videos") {
-            IbrahimProviderRecommendationsSection(
-              providerName = providerName,
-              providerUrl = providerUrl,
-              title = uiState.detail?.title.orEmpty(),
-              horizontalPad = pad,
-              onOpenProviderDetail = onOpenProviderDetail
-            )
+related_block = """          if (uiState.similarItems.isNotEmpty() && onOpenDetail != null) {
+            item(key = "detail_similar_titles") {
+              SimilarTitlesSection(
+                isSeries = detail.type == MediaType.SERIES,
+                items = uiState.similarItems,
+                horizontalPad = pad,
+                onOpenDetail = onOpenDetail
+              )
+            }
+          }
+          if (providerName != null && providerUrl != null && onOpenProviderDetail != null) {
+            item(key = "ibrahim_related_videos") {
+              IbrahimProviderRecommendationsSection(
+                providerName = providerName,
+                providerUrl = providerUrl,
+                title = uiState.detail?.title.orEmpty(),
+                horizontalPad = pad,
+                onOpenProviderDetail = onOpenProviderDetail
+              )
+            }
           }
         }
 
@@ -176,9 +187,22 @@ related_slot = """        if (providerName != null && providerUrl != null && onO
 """
 ds = replace_once(
     ds,
-    "        // Stream Sources sidebar. Kept composed while hidden so the slide-out\n",
-    related_slot,
-    "related video section",
+    """          if (uiState.similarItems.isNotEmpty() && onOpenDetail != null) {
+            item(key = "detail_similar_titles") {
+              SimilarTitlesSection(
+                isSeries = detail.type == MediaType.SERIES,
+                items = uiState.similarItems,
+                horizontalPad = pad,
+                onOpenDetail = onOpenDetail
+              )
+            }
+          }
+        }
+
+        // Stream Sources sidebar. Kept composed while hidden so the slide-out
+""",
+    related_block,
+    "related video item inside detail LazyColumn",
 )
 detail_screen.write_text(ds, encoding="utf-8")
 related_function = r'''

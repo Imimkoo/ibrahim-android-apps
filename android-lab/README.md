@@ -23,6 +23,8 @@ The agent creates one file per task in `android-lab/jobs/<job-id>.json`. Support
 - `gradle_task`: Gradle task; defaults to `assembleDebug`.
 - `gradle_version`: Gradle distribution for projects without a wrapper; defaults to `8.9`.
 - `apk_path`: optional APK path relative to the project directory. Otherwise the workflow finds a debug APK.
+- `patch_file`: optional unified diff stored under `android-lab/patches/`; applied to the checked-out source before building.
+- `test_script`: optional Bash test stored under `android-lab/tests/`; executed against the running emulator after the default launch check. The script can use `adb` and should return a non-zero code on failure.
 - `apk_url`: alternatively, a direct HTTPS URL to an APK. Use this instead of `source_repo`.
 - `package_name`: optional application ID override; otherwise read from the APK.
 - `api_level`: emulator API level; defaults to `35`.

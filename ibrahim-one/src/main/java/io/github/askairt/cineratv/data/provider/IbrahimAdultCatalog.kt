@@ -1,0 +1,165 @@
+package io.github.askairt.cineratv.data.provider
+
+import android.content.Context
+import android.util.Log
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.plugins.PluginManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.URL
+import java.security.MessageDigest
+
+/**
+ * Installs only extensions explicitly tagged [Adult] + NSFW by the upstream
+ * index. Downloads are SHA-256 verified before being loaded by CloudStream.
+ * This metadata filter is not a guarantee of legality or availability for every
+ * third-party website; unsupported or unsafe entries are skipped.
+ */
+object IbrahimAdultCatalog {
+  private const val TAG = "IbrahimAdultCatalog"
+  private const val REPO_URL =
+    "https://raw.githubusercontent.com/admknight/CloudstreamExtensions/refs/heads/builds/repo.json"
+  private const val INDEX_URL =
+    "https://raw.githubusercontent.com/admknight/CloudstreamExtensions/refs/heads/builds/plugins.json"
+  private const val MAX_PACKAGE_BYTES = 10 * 1024 * 1024
+
+  data class InstallResult(
+    val acceptedPackages: Int,
+    val loadedProviders: Int,
+    val failedPackages: Int
+  )
+
+  private val blocked = Regex(
+    "(incest|revenge\\s*porn|non[- ]?consensual|leaked?\\s*(private|intimate)|underage|child\\s*sexual|loli|shota|schoolgirl|schoolboy)",
+    RegexOption.IGNORE_CASE
+  )
+
+  suspend fun installAndLoad(context: Context): InstallResult = withContext(Dispatchers.IO) {
+    CloudStreamHost.boot(context)
+    val manifestText = runCatching {
+      URL(INDEX_URL).openStream().bufferedReader().use { it.readText() }
+    }.getOrElse {
+      Log.w(TAG, "Adult catalogue fetch failed", it)
+      CloudStreamHost.loadInstalled(context)
+      return@withContext InstallResult(0, APIHolder.apis.size, 0)
+    }
+
+    val manifest = runCatching { JSONArray(manifestText) }.getOrElse {
+      Log.w(TAG, "Adult catalogue JSON was invalid", it)
+      CloudStreamHost.loadInstalled(context)
+      return@withContext InstallResult(0, APIHolder.apis.size, 0)
+    }
+
+    val entries = buildList {
+      for (i in 0 until manifest.length()) {
+        val item = manifest.optJSONObject(i) ?: continue
+        if (isAllowed(item)) add(item)
+      }
+    }.distinctBy { it.optString("internalName").ifBlank { it.optString("url") } }.take(100)
+
+    runCatching { ProviderCatalog.addRepository(context, REPO_URL) }
+
+    val semaphore = Semaphore(4)
+    val prepared = coroutineScope {
+      entries.map { item ->
+        async(Dispatchers.IO) {
+          semaphore.withPermit { preparePackage(context, item) }
+        }
+      }.awaitAll()
+    }
+
+    var loaded = 0
+    var failed = 0
+    for (item in prepared) {
+      if (item == null) {
+        failed++
+        continue
+      }
+      val (file, internalName) = item
+      val success = runCatching {
+        PluginManager.loadPlugin(context, file, internalName, REPO_URL)
+      }.getOrElse {
+        Log.w(TAG, "Plugin load failed: " + internalName, it)
+        false
+      }
+      if (success) loaded++ else failed++
+    }
+
+    CloudStreamHost.loadInstalled(context)
+    Log.i(TAG, "Accepted " + entries.size + "; loaded calls: " + loaded + "; providers now: " + APIHolder.apis.size + "; failed: " + failed)
+    InstallResult(entries.size, APIHolder.apis.size, failed)
+  }
+
+  private fun isAllowed(item: JSONObject): Boolean {
+    if (item.optInt("status", 0) != 1) return false
+    val name = item.optString("name").trim()
+    if (!name.startsWith("[Adult]", ignoreCase = true)) return false
+    val types = item.optJSONArray("tvTypes") ?: return false
+    if ((0 until types.length()).none { types.optString(it).equals("NSFW", true) }) return false
+    val url = item.optString("url").trim()
+    if (!url.startsWith("https://", true)) return false
+    if (item.optString("jarUrl").isNotBlank()) return false
+    val hash = item.optString("fileHash").removePrefix("sha256-")
+    if (!hash.matches(Regex("(?i)^[a-f0-9]{64}$"))) return false
+    if (blocked.containsMatchIn(name + " " + item.optString("description"))) return false
+    return true
+  }
+
+  private fun preparePackage(context: Context, item: JSONObject): Pair<File, String>? {
+    val internalName = item.optString("internalName").trim().ifBlank {
+      item.optString("name").removePrefix("[Adult]").trim()
+    }.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { return null }
+    val url = item.optString("url").trim()
+    val expected = item.optString("fileHash").removePrefix("sha256-").lowercase()
+    val target = PluginManager.getPluginPath(context, internalName, REPO_URL)
+    target.parentFile?.mkdirs()
+
+    if (!target.isFile || sha256(target.readBytes()) != expected) {
+      val connection = URL(url).openConnection().apply {
+        connectTimeout = 15_000
+        readTimeout = 45_000
+        setRequestProperty("User-Agent", "IbrahimOne/1.0 Android")
+      }
+      val bytes = connection.getInputStream().use { input ->
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+          val count = input.read(buffer)
+          if (count < 0) break
+          total += count
+          if (total > MAX_PACKAGE_BYTES) throw IllegalStateException("Plugin exceeds 10 MiB")
+          output.write(buffer, 0, count)
+        }
+        output.toByteArray()
+      }
+      if (bytes.isEmpty() || sha256(bytes) != expected) {
+        Log.w(TAG, "Checksum mismatch: " + item.optString("name"))
+        return null
+      }
+      val temporary = File(target.parentFile, target.name + ".download")
+      temporary.writeBytes(bytes)
+      if (target.exists() && !target.delete()) {
+        temporary.delete()
+        return null
+      }
+      if (!temporary.renameTo(target)) {
+        temporary.delete()
+        return null
+      }
+    }
+    return target to internalName
+  }
+
+  private fun sha256(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes)
+      .joinToString("") { "%02x".format(it) }
+}

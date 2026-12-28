@@ -3,6 +3,7 @@ package io.github.askairt.cineratv.data.provider
 import android.content.Context
 import android.util.Log
 import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.plugins.PluginManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -30,6 +31,18 @@ object IbrahimAdultCatalog {
   private const val INDEX_URL =
     "https://raw.githubusercontent.com/admknight/CloudstreamExtensions/refs/heads/builds/plugins.json"
   private const val MAX_PACKAGE_BYTES = 10 * 1024 * 1024
+  private const val PREFS_NAME = "ibrahim_one"
+  private const val PATHS_KEY = "adult_plugin_paths"
+  private val pathLock = Any()
+  @Volatile private var allowedPluginPaths: Set<String> = emptySet()
+
+  fun enabledAdultProviders(): List<MainAPI> {
+    val allowed = synchronized(pathLock) { allowedPluginPaths }
+    if (allowed.isEmpty()) return emptyList()
+    return CloudStreamResolver.enabledProviders().filter { api ->
+      api.sourcePlugin?.let { it in allowed } == true
+    }
+  }
 
   data class InstallResult(
     val acceptedPackages: Int,
@@ -44,12 +57,16 @@ object IbrahimAdultCatalog {
 
   suspend fun installAndLoad(context: Context): InstallResult = withContext(Dispatchers.IO) {
     CloudStreamHost.boot(context)
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    synchronized(pathLock) {
+      allowedPluginPaths = prefs.getStringSet(PATHS_KEY, emptySet()).orEmpty().toSet()
+    }
     val manifestText = runCatching {
       URL(INDEX_URL).openStream().bufferedReader().use { it.readText() }
     }.getOrElse {
       Log.w(TAG, "Adult catalogue fetch failed", it)
       CloudStreamHost.loadInstalled(context)
-      return@withContext InstallResult(0, APIHolder.apis.size, 0)
+      return@withContext InstallResult(0, enabledAdultProviders().size, 0)
     }
 
     val manifest = runCatching { JSONArray(manifestText) }.getOrElse {
@@ -78,6 +95,7 @@ object IbrahimAdultCatalog {
 
     var loaded = 0
     var failed = 0
+    val allowedPaths = linkedSetOf<String>()
     for (item in prepared) {
       if (item == null) {
         failed++
@@ -90,12 +108,18 @@ object IbrahimAdultCatalog {
         Log.w(TAG, "Plugin load failed: " + internalName, it)
         false
       }
-      if (success) loaded++ else failed++
+      if (success) {
+        loaded++
+        allowedPaths.add(file.absolutePath)
+      } else failed++
     }
 
     CloudStreamHost.loadInstalled(context)
-    Log.i(TAG, "Accepted " + entries.size + "; loaded calls: " + loaded + "; providers now: " + APIHolder.apis.size + "; failed: " + failed)
-    InstallResult(entries.size, APIHolder.apis.size, failed)
+    synchronized(pathLock) { allowedPluginPaths = allowedPaths.toSet() }
+    prefs.edit().putStringSet(PATHS_KEY, allowedPaths).apply()
+    val visibleProviders = enabledAdultProviders().size
+    Log.i(TAG, "Accepted " + entries.size + "; loaded calls: " + loaded + "; adult providers: " + visibleProviders + "; failed: " + failed)
+    InstallResult(entries.size, visibleProviders, failed)
   }
 
   private fun isAllowed(item: JSONObject): Boolean {

@@ -34,6 +34,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create voice-recorder-v5.2 voice-recorder/app/build/outputs/apk/debug/app-debug.apk \
-            --title "Sawt Voice Recorder v5.2 — Instant Actions" \
-            --notes "Performance pass: 40ms search response, in-memory recording lookup before SAF fallback, and deferred category-list rendering. Build is available for testing." || gh release upload voice-recorder-v5.2 voice-recorder/app/build/outputs/apk/debug/app-debug.apk --clobber
+          VERSION_NAME="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' voice-recorder/app/build.gradle.kts)"
+          test -n "$VERSION_NAME"
+          RELEASE_TAG="voice-recorder-v$VERSION_NAME"
+          RELEASE_TITLE="صَوْت إبراهيم v$VERSION_NAME — Audio Player"
+          APK="voice-recorder/app/build/outputs/apk/debug/app-debug.apk"
+          gh release create "$RELEASE_TAG" "$APK" \
+            --title "$RELEASE_TITLE" \
+            --notes "صَوْت إبراهيم $VERSION_NAME. Fixed audio player below search, external audio-file picker, seek bar, 15-second skip controls, and playback speeds." || \
+            gh release upload "$RELEASE_TAG" "$APK" --clobber

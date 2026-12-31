@@ -16,6 +16,7 @@ import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -53,6 +54,8 @@ class MainActivity : Activity() {
     private lateinit var playbackButton: TextView
     private lateinit var playbackClose: TextView
     private lateinit var playbackTimeLabel: TextView
+    private lateinit var playbackTitle: TextView
+    private lateinit var playbackSpeedButton: TextView
     private lateinit var pauseCaption: TextView
     private lateinit var detailsToggle: TextView
     private lateinit var detailsFields: LinearLayout
@@ -74,6 +77,7 @@ class MainActivity : Activity() {
     private var detailsExpanded = false
     private val uncategorizedFilter = "__uncategorized__"
     private val PICK_CATEGORY_IMAGE = 73
+    private val PICK_AUDIO_FILE = 74
     private var pendingCategoryEditorName: String? = null
     private var pendingCategoryDraftName: String? = null
     private var pendingCategoryDraftEmoji: String? = null
@@ -107,6 +111,10 @@ class MainActivity : Activity() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 32
     }
     private var activePlaybackUri: Uri? = null
+    private var activePlaybackIsExternal = false
+    private var activePlaybackLabel = ""
+    private var playbackSpeedIndex = 0
+    private val playbackSpeeds = floatArrayOf(1f, 1.25f, 1.5f, 2f)
     private var isPlayerPrepared = false
     private var preloadedPlayer: MediaPlayer? = null
     private var preloadedUri: Uri? = null
@@ -373,6 +381,110 @@ class MainActivity : Activity() {
         searchRow.addView(iconAction("×", controlColor(), primaryTextColor(), 38, "مسح البحث") { search.setText("") },
             LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginStart = dp(6) })
         libraryCard.addView(searchRow, topMargin(10))
+
+        // Persistent audio player: it stays below search and is independent of recording rows.
+        playbackBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            tag = "inlinePlayer"
+            background = rounded(controlColor(), 15, borderColor())
+            setPadding(dp(10), dp(9), dp(10), dp(8))
+            visibility = View.VISIBLE
+        }
+        val playbackHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        playbackTitle = label("المشغّل جاهز — اختر ملفًا صوتيًا", 12f, primaryTextColor(), true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        playbackHeader.addView(playbackTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        playbackHeader.addView(
+            action("＋ فتح ملف صوتي", accentSoftColor(), accentColor()) { chooseAudioFile() },
+            LinearLayout.LayoutParams(-2, dp(36)).apply { marginStart = dp(4) }
+        )
+        playbackBox.addView(playbackHeader)
+
+        val playerControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        fun playerControlParams(width: Int) = LinearLayout.LayoutParams(dp(width), dp(38)).apply {
+            marginStart = dp(3)
+            marginEnd = dp(3)
+            topMargin = dp(7)
+        }
+        playerControls.addView(
+            iconAction("−15", controlColor(), primaryTextColor(), 38, "رجوع 15 ثانية") { seekPlaybackBy(-15) },
+            playerControlParams(43)
+        )
+        playbackButton = iconAction("▶", accentSoftColor(), accentColor(), 40, "تشغيل") {
+            togglePlayback()
+        }.apply {
+            tag = "playbackAction"
+            isEnabled = false
+            alpha = 0.42f
+        }
+        playerControls.addView(playbackButton, playerControlParams(43))
+        playerControls.addView(
+            iconAction("+15", controlColor(), primaryTextColor(), 38, "تقديم 15 ثانية") { seekPlaybackBy(15) },
+            playerControlParams(43)
+        )
+        playbackSpeedButton = action("1×", controlColor(), primaryTextColor()) {
+            cyclePlaybackSpeed()
+        }.apply {
+            textSize = 12f
+            isEnabled = false
+            alpha = 0.42f
+        }
+        playerControls.addView(playbackSpeedButton, playerControlParams(52))
+        playbackClose = iconAction("×", controlColor(), primaryTextColor(), 38, "إغلاق المشغّل") {
+            stopPlayer()
+            renderLibrary()
+            preloadLatestRecording()
+        }.apply {
+            isEnabled = false
+            alpha = 0.42f
+        }
+        playerControls.addView(playbackClose, playerControlParams(38))
+        playbackBox.addView(playerControls)
+
+        val playbackSeekRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        playbackSeek = SeekBar(this).apply {
+            max = 0
+            isEnabled = false
+            progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            thumbTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        try {
+                            if (isPlayerPrepared) player?.seekTo(progress)
+                            updatePlaybackTime(progress.toLong(), (player?.duration ?: 0).toLong())
+                        } catch (_: Exception) {}
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        playbackSeekRow.addView(playbackSeek, LinearLayout.LayoutParams(0, dp(38), 1f))
+        playbackTimeLabel = label("00:00 / 00:00", 10f, secondaryTextColor()).apply {
+            gravity = Gravity.CENTER
+            textDirection = View.TEXT_DIRECTION_LTR
+            setPadding(dp(5), 0, dp(3), 0)
+        }
+        playbackSeekRow.addView(playbackTimeLabel)
+        playbackBox.addView(playbackSeekRow)
+        libraryCard.addView(playbackBox, topMargin(8))
+
         categoryFilterButton = action(categoryFilterSummary(), accentSoftColor(), accentColor()) {
             showCategoryManagerDialog()
         }
@@ -410,6 +522,17 @@ class MainActivity : Activity() {
             )
             return
         }
+        if (requestCode == PICK_AUDIO_FILE) {
+            if (resultCode != RESULT_OK) return
+            val audioUri = data?.data ?: return
+            val readGrant = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+            if (readGrant != 0) {
+                try { contentResolver.takePersistableUriPermission(audioUri, readGrant) }
+                catch (_: Exception) { /* A temporary picker grant is still enough for this session. */ }
+            }
+            playAudioUri(audioUri, audioFileName(audioUri), external = true)
+            return
+        }
         if (requestCode != PICK_SAVE_FOLDER || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
@@ -423,6 +546,34 @@ class MainActivity : Activity() {
             refreshLibrary()
             toast("تم اعتماد المجلد — التسجيلات الجديدة ستُحفظ فيه مباشرة")
         } catch (e: Exception) { toast("تعذّر اختيار المجلد: ${e.message ?: "خطأ غير معروف"}") }
+    }
+
+    private fun chooseAudioFile() {
+        if (isRecording || isPaused) {
+            toast("أنهِ التسجيل الحالي أولًا قبل تشغيل ملف صوتي")
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, PICK_AUDIO_FILE)
+        } catch (_: Exception) {
+            toast("لا يوجد تطبيق متاح لاختيار الملفات الصوتية")
+        }
+    }
+
+    private fun audioFileName(uri: Uri): String {
+        val resolvedName = try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+            }
+        } catch (_: Exception) { null }
+        return resolvedName
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "ملف صوتي"
     }
 
     private fun migrateLegacyRecordings(root: DocumentFile) {
@@ -761,7 +912,7 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 if (request != libraryRequest || isFinishing || isDestroyed) return@runOnUiThread
-                if (activePlaybackUri != null && found.none { it.first.uri == activePlaybackUri }) stopPlayer()
+                if (activePlaybackUri != null && !activePlaybackIsExternal && found.none { it.first.uri == activePlaybackUri }) stopPlayer()
                 recordings = found.map { it.first }.toMutableList()
                 categoryMembershipCache.clear()
                 invalidateCategoryCounts()
@@ -918,65 +1069,6 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, dp(7), 0, 0)
         })
-
-        if (isThisPlaying) {
-            playbackBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-                tag = "inlinePlayer"
-                background = rounded(controlColor(), 15, borderColor())
-                setPadding(dp(8), dp(7), dp(8), dp(5))
-            }
-            val playerControls = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutDirection = View.LAYOUT_DIRECTION_LTR
-            }
-            playbackButton = iconAction(
-                if (isPlayerPrepared && player?.isPlaying == true) "Ⅱ" else "▶",
-                accentSoftColor(), accentColor(), 38, "التحكم في التشغيل"
-            ) { togglePlayback() }.apply {
-                tag = "playbackAction"
-                background = rounded(accentSoftColor(), 15)
-            }
-            playerControls.addView(playbackButton, LinearLayout.LayoutParams(dp(38), dp(38)))
-            playbackSeek = SeekBar(this).apply {
-                max = if (isPlayerPrepared) player?.duration ?: 0 else 0
-                progress = if (isPlayerPrepared) player?.currentPosition ?: 0 else 0
-                progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
-                thumbTintList = android.content.res.ColorStateList.valueOf(accentColor())
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        if (fromUser) {
-                            try { if (isPlayerPrepared) player?.seekTo(progress) } catch (_: Exception) {}
-                            updatePlaybackTime(progress.toLong(), max.toLong())
-                        }
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-                })
-            }
-            playerControls.addView(playbackSeek, LinearLayout.LayoutParams(0, dp(42), 1f))
-            playbackClose = iconAction("×", controlColor(), primaryTextColor(), 38, "إغلاق المشغّل") {
-                stopPlayer()
-                renderLibrary()
-                preloadLatestRecording()
-            }
-            playerControls.addView(playbackClose, LinearLayout.LayoutParams(dp(38), dp(38)))
-            playbackBox.addView(playerControls)
-            playbackTimeLabel = label(
-                if (isPlayerPrepared) formatTime(player?.currentPosition?.toLong() ?: 0L) +
-                    " / " + formatTime(player?.duration?.toLong() ?: 0L)
-                else "جارٍ تجهيز التسجيل…",
-                10f, secondaryTextColor()
-            ).apply {
-                gravity = Gravity.CENTER
-                textDirection = View.TEXT_DIRECTION_LTR
-                setPadding(0, dp(1), 0, 0)
-            }
-            playbackBox.addView(playbackTimeLabel)
-            outer.addView(playbackBox, topMargin(8))
-        }
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1910,13 +2002,30 @@ class MainActivity : Activity() {
         if (::playbackSeek.isInitialized) {
             playbackSeek.max = prepared.duration
             playbackSeek.progress = prepared.currentPosition
+            playbackSeek.isEnabled = true
         }
         updatePlaybackTime(prepared.currentPosition.toLong(), prepared.duration.toLong())
+        if (::playbackTitle.isInitialized) playbackTitle.text = activePlaybackLabel
         if (::playbackButton.isInitialized) {
             playbackButton.text = "Ⅱ"
+            playbackButton.isEnabled = true
+            playbackButton.alpha = 1f
             playbackButton.contentDescription = "إيقاف التشغيل"
         }
+        if (::playbackSpeedButton.isInitialized) {
+            playbackSpeedIndex = 0
+            playbackSpeedButton.text = "1×"
+            playbackSpeedButton.isEnabled = true
+            playbackSpeedButton.alpha = 1f
+        }
+        if (::playbackClose.isInitialized) {
+            playbackClose.isEnabled = true
+            playbackClose.alpha = 1f
+        }
         try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                prepared.playbackParams = prepared.playbackParams.setSpeed(playbackSpeeds[playbackSpeedIndex])
+            }
             prepared.start()
             handler.removeCallbacks(progressTask)
             handler.post(progressTask)
@@ -1932,31 +2041,52 @@ class MainActivity : Activity() {
             toast("أنه التسجيل الحالي أولًا قبل تشغيل ملف")
             return
         }
-        if (activePlaybackUri == doc.uri && player != null) {
+        selected = doc
+        val name = doc.name ?: "تسجيل صوتي"
+        playAudioUri(doc.uri, displayTitle(name), external = false)
+    }
+
+    private fun playAudioUri(uri: Uri, title: String, external: Boolean) {
+        if (isRecording || isPaused) {
+            toast("أنه التسجيل الحالي أولًا قبل تشغيل ملف")
+            return
+        }
+        if (activePlaybackUri == uri && player != null) {
             if (isPlayerPrepared) togglePlayback()
             return
         }
 
         stopPlayer()
-        selected = doc
-        activePlaybackUri = doc.uri
-        renderLibrary()
-
-        if (!::playbackSeek.isInitialized || !::playbackBox.isInitialized) {
-            activePlaybackUri = null
-            toast("تعذّر فتح مشغّل التسجيل")
-            return
-        }
+        activePlaybackUri = uri
+        activePlaybackIsExternal = external
+        activePlaybackLabel = title
+        selected = if (external) null else recordings.firstOrNull { it.uri == uri }
+        playbackBox.visibility = View.VISIBLE
+        playbackTitle.text = title
+        playbackButton.text = "…"
+        playbackButton.isEnabled = false
+        playbackButton.alpha = 0.42f
+        playbackSeek.progress = 0
+        playbackSeek.max = 0
+        playbackSeek.isEnabled = false
+        playbackTimeLabel.text = "جارٍ تجهيز الملف الصوتي…"
+        playbackSpeedIndex = 0
+        playbackSpeedButton.text = "1×"
+        playbackSpeedButton.isEnabled = false
+        playbackSpeedButton.alpha = 0.42f
+        playbackClose.isEnabled = true
+        playbackClose.alpha = 1f
 
         val cached = preloadedPlayer
-        val useCache = cached != null && preloadedUri == doc.uri
+        val useCache = !external && cached != null && preloadedUri == uri
         if (useCache) {
             player = cached
             isPlayerPrepared = preloadedReady
             preloadedPlayer = null
             preloadedUri = null
             preloadedReady = false
-            if (isPlayerPrepared && cached != null) onPlaybackPrepared(cached, doc.uri)
+            renderLibrary()
+            if (isPlayerPrepared && cached != null) onPlaybackPrepared(cached, uri)
             return
         }
 
@@ -1964,25 +2094,26 @@ class MainActivity : Activity() {
         val mp = MediaPlayer()
         player = mp
         isPlayerPrepared = false
-        configurePlaybackPlayer(mp, doc.uri)
+        configurePlaybackPlayer(mp, uri)
+        renderLibrary()
         try {
             playbackIoExecutor.execute {
                 try {
-                    mp.setDataSource(this, doc.uri)
+                    mp.setDataSource(this, uri)
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && player === mp && activePlaybackUri == doc.uri) {
+                        if (!isFinishing && !isDestroyed && player === mp && activePlaybackUri == uri) {
                             try { mp.prepareAsync() }
-                            catch (_: Exception) { handlePlaybackPreparationFailure(mp, doc.uri) }
+                            catch (_: Exception) { handlePlaybackPreparationFailure(mp, uri) }
                         } else {
                             try { mp.release() } catch (_: Exception) {}
                         }
                     }
                 } catch (_: Exception) {
-                    runOnUiThread { handlePlaybackPreparationFailure(mp, doc.uri) }
+                    runOnUiThread { handlePlaybackPreparationFailure(mp, uri) }
                 }
             }
         } catch (_: Exception) {
-            handlePlaybackPreparationFailure(mp, doc.uri)
+            handlePlaybackPreparationFailure(mp, uri)
         }
     }
 
@@ -2003,7 +2134,35 @@ class MainActivity : Activity() {
                 handler.post(progressTask)
             }
         } catch (_: Exception) {
-            toast("تعذّر التحكم في تشغيل التسجيل")
+            toast("تعذّر التحكم في تشغيل الملف الصوتي")
+        }
+    }
+
+    private fun seekPlaybackBy(seconds: Int) {
+        if (!isPlayerPrepared) return
+        val mp = player ?: return
+        try {
+            val target = (mp.currentPosition + seconds * 1000).coerceIn(0, mp.duration)
+            mp.seekTo(target)
+            playbackSeek.progress = target
+            updatePlaybackTime(target.toLong(), mp.duration.toLong())
+        } catch (_: Exception) {
+            toast("تعذّر تحريك موضع التشغيل")
+        }
+    }
+
+    private fun cyclePlaybackSpeed() {
+        if (!isPlayerPrepared || player == null) return
+        playbackSpeedIndex = (playbackSpeedIndex + 1) % playbackSpeeds.size
+        val speed = playbackSpeeds[playbackSpeedIndex]
+        try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                val mp = player ?: return
+                mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                playbackSpeedButton.text = if (speed % 1f == 0f) "${speed.toInt()}×" else "${speed}×"
+            }
+        } catch (_: Exception) {
+            toast("الجهاز لا يدعم سرعة التشغيل المطلوبة")
         }
     }
 
@@ -2013,9 +2172,32 @@ class MainActivity : Activity() {
         player = null
         isPlayerPrepared = false
         activePlaybackUri = null
-        if (::playbackBox.isInitialized) playbackBox.visibility = View.GONE
-        if (::playbackSeek.isInitialized) playbackSeek.progress = 0
+        activePlaybackIsExternal = false
+        activePlaybackLabel = ""
+        if (::playbackBox.isInitialized) playbackBox.visibility = View.VISIBLE
+        if (::playbackTitle.isInitialized) playbackTitle.text = "المشغّل جاهز — اختر ملفًا صوتيًا"
+        if (::playbackButton.isInitialized) {
+            playbackButton.text = "▶"
+            playbackButton.isEnabled = false
+            playbackButton.alpha = 0.42f
+            playbackButton.contentDescription = "تشغيل"
+        }
+        if (::playbackSeek.isInitialized) {
+            playbackSeek.progress = 0
+            playbackSeek.max = 0
+            playbackSeek.isEnabled = false
+        }
         if (::playbackTimeLabel.isInitialized) playbackTimeLabel.text = "00:00 / 00:00"
+        if (::playbackSpeedButton.isInitialized) {
+            playbackSpeedIndex = 0
+            playbackSpeedButton.text = "1×"
+            playbackSpeedButton.isEnabled = false
+            playbackSpeedButton.alpha = 0.42f
+        }
+        if (::playbackClose.isInitialized) {
+            playbackClose.isEnabled = false
+            playbackClose.alpha = 0.42f
+        }
     }
 
     private fun updatePlaybackTime(positionMs: Long, durationMs: Long) {

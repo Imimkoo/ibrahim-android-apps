@@ -1,0 +1,12 @@
+{
+  "job_id": "ibrahim-voice-recorder-player",
+  "app_name": "صَوْت إبراهيم — مشغل الملفات الصوتية",
+  "project_dir": "voice-recorder",
+  "gradle_task": "assembleDebug",
+  "gradle_version": "8.9",
+  "package_name": "com.ibrahim.voicerecorder",
+  "api_level": 35,
+  "compile_sdk": 35,
+  "emulator_arch": "x86_64",
+  "publish_release": true
+}
